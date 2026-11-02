@@ -135,6 +135,8 @@ localhost）都需要登录。
 - `%APPDATA%\PixiEnvManager\state.json` 是唯一的应用配置源：最近环境、语言、主题、终端、Pixi 路径、Python 历史都从这里读写
 - Web 启动时自动打开最近一个可用环境，并恢复当时的环境（environment）
 - Tk/Web 对 `state.json` 的写入使用跨进程锁，避免同时打开时互相覆盖
+- 工作区级 `.pixi-env-manager.json` 可开启“所有环境不使用文件链接”；它对 `pixi.toml` 同目录下所有环境生效，已有环境需重新安装才能替换链接
+- 禁用链接时设置 `PIXI_NO_HARD_LINKS`、`PIXI_NO_SYMBOLIC_LINKS`、`PIXI_NO_REF_LINKS`；本程序打开的终端同样继承这些变量
 - 浅色主题的侧栏、输入框、按钮和输出面板控件都是浅色，仅输出日志保持深色
 - 密码哈希单独保存在 `web_auth.json`，它是登录凭据，不属于普通界面配置
 - Web Command 页与 Tk Command Center 共用命令规格：命令树、动态表单、帮助、预览、手动命令历史
@@ -455,6 +457,8 @@ current console window; closing that window stops the server.
 - `%APPDATA%\PixiEnvManager\state.json` is the single application-config source: recent environments, language, theme, terminal, Pixi path, and Python history all read/write there
 - The Web UI automatically opens the most recent available environment and restores its saved environment
 - Tk and Web serialize `state.json` writes with a cross-process lock so simultaneous windows do not overwrite each other
+- A workspace-level `.pixi-env-manager.json` can disable file links for every environment next to that `pixi.toml`; existing environments need a reinstall to replace links
+- Disabling links sets `PIXI_NO_HARD_LINKS`, `PIXI_NO_SYMBOLIC_LINKS`, and `PIXI_NO_REF_LINKS`; terminals opened by the app inherit them
 - In the light theme, the sidebar, inputs, buttons, and output-panel controls are light; only the output log stays dark
 - The password hash stays in `web_auth.json` as a login credential, separate from ordinary UI settings
 - The Web Command page mirrors Tk Command Center with shared command specs, forms, help, preview, and manual history
@@ -761,6 +765,8 @@ localhost を含め、すべての Web アクセスにログインが必要で�
 - `%APPDATA%\PixiEnvManager\state.json` が唯一のアプリ設定元です。最近の環境、言語、テーマ、ターミナル、Pixi パス、Python 履歴をここで読み書きします
 - Web 起動時は最近の有効な環境を自動で開き、保存されている environment を復元します
 - Tk/Web は `state.json` の書き込みをプロセス間ロックで直列化し、同時起動時の上書きを防ぎます
+- ワークスペース直下の `.pixi-env-manager.json` で、その `pixi.toml` 配下の全環境のファイルリンクを無効にできます。既存環境は再インストールが必要です
+- リンク無効時は `PIXI_NO_HARD_LINKS`、`PIXI_NO_SYMBOLIC_LINKS`、`PIXI_NO_REF_LINKS` を設定し、アプリが開くターミナルにも継承されます
 - ライトテーマではサイドバー、入力欄、ボタン、出力パネルの操作部もライト表示です。出力ログだけはダークのままです
 - パスワードハッシュはログイン資格情報として `web_auth.json` に分離します
 - Web の Command ページは Tk Command Center と同じコマンド仕様を共有し、コマンドツリー、動的フォーム、ヘルプ、プレビュー、手動履歴を備えます
