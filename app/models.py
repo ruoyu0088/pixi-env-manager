@@ -205,6 +205,7 @@ class WorkspaceData:
     # when the manifest is newer than the lock file.
     lock_state: str = "unknown"
     scopes: ManifestScopes = field(default_factory=ManifestScopes)
+    no_links: bool = False
 
     @property
     def env_names(self) -> List[str]:

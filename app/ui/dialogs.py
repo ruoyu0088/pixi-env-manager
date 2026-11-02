@@ -359,8 +359,25 @@ class NewWorkspaceDialog(tk.Toplevel):
             wraplength=680,
         ).grid(row=9, column=0, columnspan=3, sticky="w", pady=(12, 0))
 
+        self.no_links_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            frame,
+            text="Do not use file links for any environment",
+            variable=self.no_links_var,
+        ).grid(row=10, column=0, columnspan=3, sticky="w", pady=(12, 0))
+        ttk.Label(
+            frame,
+            text=(
+                "Stores .pixi-env-manager.json next to pixi.toml. "
+                "Applies to all environments in this workspace. "
+                "Existing environments need a reinstall to replace existing links."
+            ),
+            style="MutedCard.TLabel",
+            wraplength=680,
+        ).grid(row=11, column=0, columnspan=3, sticky="w", pady=(2, 0))
+
         buttons = ttk.Frame(frame)
-        buttons.grid(row=10, column=0, columnspan=3, sticky="e", pady=(16, 0))
+        buttons.grid(row=12, column=0, columnspan=3, sticky="e", pady=(16, 0))
         ttk.Button(buttons, text="Cancel", command=self.destroy).pack(side="right")
         ttk.Button(
             buttons,
@@ -498,6 +515,7 @@ class NewWorkspaceDialog(tk.Toplevel):
             "channels": channels,
             "platforms": platforms,
             "name": name,
+            "no_links": bool(self.no_links_var.get()),
         }
         self.destroy()
 

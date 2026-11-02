@@ -47,8 +47,29 @@ class OverviewTab(ttk.Frame):
         self._add_row(self.workspace_card, 3, "Pixi", self.pixi_var)
         self._add_row(self.workspace_card, 4, "Lock file", self.lock_var)
 
+        self.no_links_var = tk.BooleanVar(value=False)
+        self.no_links_check = ttk.Checkbutton(
+            self.workspace_card,
+            text="No file links for all environments in this workspace",
+            variable=self.no_links_var,
+            command=self._toggle_no_links,
+        )
+        self.no_links_check.grid(
+            row=5, column=1, columnspan=2, sticky="w", pady=(8, 0)
+        )
+        ttk.Label(
+            self.workspace_card,
+            text=(
+                "Stores .pixi-env-manager.json next to pixi.toml. "
+                "Existing environments require reinstall to replace existing links."
+            ),
+            style="MutedCard.TLabel",
+            wraplength=760,
+            justify="left",
+        ).grid(row=6, column=1, columnspan=2, sticky="w", pady=(2, 0))
+
         actions = ttk.Frame(self.workspace_card)
-        actions.grid(row=5, column=0, columnspan=3, sticky="w", pady=(10, 0))
+        actions.grid(row=7, column=0, columnspan=3, sticky="w", pady=(10, 0))
         self.install_button = ttk.Button(
             actions,
             text="Install / Update",
@@ -184,10 +205,12 @@ class OverviewTab(ttk.Frame):
             self.env_tree.delete(*self.env_tree.get_children())
             self.stats_var.set("")
             self.warning_var.set("")
+            self.no_links_var.set(False)
             self._set_actions(False)
             return
 
         self.name_var.set(workspace.name or workspace.root.name)
+        self.no_links_var.set(bool(workspace.no_links))
         self.path_var.set(str(workspace.manifest))
         self.root_var.set(str(workspace.root))
         self.platform_var.set(workspace.platform or "—")
@@ -260,8 +283,15 @@ class OverviewTab(ttk.Frame):
             self.lock_button,
             self.clean_button,
             self.open_button,
+            self.no_links_check,
         ):
             button.configure(state=state)
+
+    def _toggle_no_links(self) -> None:
+        if self.workspace is None:
+            return
+        if not self.app.set_workspace_no_links(self.no_links_var.get()):
+            self.no_links_var.set(bool(self.workspace.no_links))
 
     def _activate_env(self, _event=None) -> None:
         selection = self.env_tree.selection()

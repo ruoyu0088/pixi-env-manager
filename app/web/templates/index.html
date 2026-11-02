@@ -100,6 +100,14 @@
       <section class="content">
         <div class="tab-panel active" id="tab-overview">
           <div class="cards-grid" id="overview-cards"></div>
+          <div class="card workspace-config-card">
+            <div class="card-header"><h2 data-i18n="Workspace file links">Workspace file links</h2></div>
+            <label class="check-row">
+              <input id="workspace-no-links" type="checkbox" disabled>
+              <span data-i18n="No file links for all environments in this workspace">No file links for all environments in this workspace</span>
+            </label>
+            <p class="muted" data-i18n="Stores .pixi-env-manager.json next to pixi.toml. Existing environments require reinstall to replace existing links.">Stores .pixi-env-manager.json next to pixi.toml. Existing environments require reinstall to replace existing links.</p>
+          </div>
           <div class="card">
             <div class="card-header"><h2 data-i18n="Environments">Environments</h2></div>
             <div id="overview-environments" class="env-grid"></div>

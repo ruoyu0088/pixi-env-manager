@@ -14,6 +14,7 @@ from functools import cmp_to_key
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
+from . import workspace_config
 from .manifest import read_manifest_scopes
 from .models import EnvInfo, Package, TaskInfo, WorkspaceData, parse_packages, parse_tasks
 from .versions import compare_versions
@@ -78,8 +79,10 @@ def find_pixi(override: str = "") -> Optional[str]:
     return None
 
 
-def _child_env() -> Dict[str, str]:
+def _child_env(extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     env = os.environ.copy()
+    if extra:
+        env.update({str(key): str(value) for key, value in extra.items()})
     env["PIXI_NO_PROGRESS"] = "true"
     env["PIXI_COLOR"] = "never"
     env["NO_COLOR"] = "1"
@@ -178,6 +181,7 @@ def latest_conda_version(
 class PixiClient:
     def __init__(self, executable: Optional[str] = None):
         self.executable = executable or find_pixi()
+        self.extra_env: Dict[str, str] = {}
         self._help_cache: Dict[tuple, str] = {}
 
     @property
@@ -207,7 +211,7 @@ class PixiClient:
             return subprocess.run(
                 command,
                 cwd=str(cwd) if cwd else None,
-                env=_child_env(),
+                env=_child_env(self.extra_env),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -378,6 +382,7 @@ class PixiClient:
         if not workspace.platform:
             workspace.platform = workspace.envs[0].platform
         workspace.scopes = read_manifest_scopes(manifest)
+        workspace.no_links = workspace_config.no_links(manifest)
 
         try:
             tasks_data = self.task_list(manifest)

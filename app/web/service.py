@@ -20,6 +20,7 @@ from ..command_specs import (
     command_specs,
     spec_to_dict,
 )
+from .. import workspace_config
 from ..i18n import LANGUAGES
 from ..jobs import JobHub, JobManager, open_terminal
 from ..manifest import normalize_package_name
@@ -118,6 +119,7 @@ class WebService:
         with self._lock:
             self.workspace = workspace
             self._pending_remove_environment = ""
+            self.pixi.extra_env = self._pixi_env_extra()
             self.state.set_setting("last_open_dir", str(manifest.parent))
             self.environment = (
                 preferred
@@ -175,6 +177,7 @@ class WebService:
             raise WebServiceError(str(exc), 500) from exc
         with self._lock:
             self.workspace = workspace
+            self.pixi.extra_env = self._pixi_env_extra()
             previous_environment = self.environment
             self.environment = (
                 preferred
@@ -235,12 +238,18 @@ class WebService:
                 self._load_environment_packages(environment)
             return self.summary()
 
+    def _pixi_env_extra(self) -> Dict[str, str]:
+        if self.workspace is not None and self.workspace.no_links:
+            return workspace_config.no_link_env()
+        return {}
+
     def _sync_pixi(self) -> None:
         path = str(self.state.get_setting("pixi_path", "") or "")
         if path == self._pixi_path:
             return
         self._pixi_path = path
         self.pixi = PixiClient(path)
+        self.pixi.extra_env = self._pixi_env_extra()
         self._version_cache = None
 
     def _version_text(self) -> str:
@@ -289,6 +298,7 @@ class WebService:
                 "platform": workspace.platform,
                 "environment": self.environment,
                 "base_mode": self.base_mode,
+                "no_links": bool(workspace.no_links),
                 "lock_state": workspace.lock_state,
                 "envs": envs,
                 "tasks": [self._task_json(task) for task in self._tasks()],
@@ -443,6 +453,7 @@ class WebService:
                     "mutating": is_mutating,
                     **(extra or {}),
                 },
+                env_extra=self._pixi_env_extra(),
             )
         except Exception as exc:
             raise WebServiceError(str(exc), 500) from exc
@@ -478,6 +489,7 @@ class WebService:
                 cwd=root,
                 stop_on_error=stop_on_error,
                 extra={"mutating": True, **(extra or {})},
+                env_extra=self._pixi_env_extra(),
             )
         except Exception as exc:
             raise WebServiceError(str(exc), 500) from exc
@@ -784,6 +796,7 @@ class WebService:
                 cwd=cwd,
                 title=title,
                 terminal=str(self.state.get_setting("terminal", "") or ""),
+                env_extra=self._pixi_env_extra(),
             )
         except OSError as exc:
             raise WebServiceError(str(exc), 500) from exc
@@ -986,11 +999,28 @@ class WebService:
             self.state.update_settings(values)
         return self.settings()
 
+    def set_workspace_no_links(
+        self, enabled: bool, manifest: Optional[str] = None
+    ) -> Dict[str, Any]:
+        if manifest:
+            target = Path(str(manifest)).expanduser()
+        else:
+            with self._lock:
+                workspace = self._require_workspace()
+                target = workspace.manifest
+        workspace_config.set_no_links(target, bool(enabled))
+        with self._lock:
+            if self.workspace is not None and target == self.workspace.manifest:
+                self.workspace.no_links = bool(enabled)
+                self.pixi.extra_env = self._pixi_env_extra()
+        return {"no_links": bool(enabled), "config": str(workspace_config.config_path(target))}
+
     def create_workspace(
         self,
         path: str,
         channels: List[str],
         platforms: List[str],
+        no_links: bool = False,
     ) -> Dict[str, Any]:
         from ..workspace_init import build_init_args
 
@@ -1005,9 +1035,11 @@ class WebService:
             args,
             mutating=True,
             use_manifest=False,
+            extra={"no_links": bool(no_links)},
         )
         job["path"] = str(target)
         job["manifest"] = str(target / "pixi.toml")
+        job["no_links"] = bool(no_links)
         return job
 
     # ------------------------------------------------------------------

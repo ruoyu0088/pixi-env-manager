@@ -111,6 +111,38 @@ class MutatingCommandTests(unittest.TestCase):
         )
         self.assertEqual(command[:3], ["powershell.exe", "-NoLogo", "-NoExit"])
 
+    def test_jobs_receive_no_link_environment(self):
+        manager = JobManager()
+        manager.start(
+            "env",
+            [
+                sys.executable,
+                "-c",
+                "import os; print(os.environ.get('PIXI_NO_HARD_LINKS')); "
+                "print(os.environ.get('PIXI_NO_SYMBOLIC_LINKS')); "
+                "print(os.environ.get('PIXI_NO_REF_LINKS'))",
+            ],
+            env_extra={
+                "PIXI_NO_HARD_LINKS": "true",
+                "PIXI_NO_SYMBOLIC_LINKS": "true",
+                "PIXI_NO_REF_LINKS": "true",
+            },
+        )
+        output = []
+        done = None
+        deadline = time.time() + 15
+        while time.time() < deadline and done is None:
+            for event in manager.drain():
+                if event.kind == "line":
+                    output.append(event.text)
+                elif event.kind == "done":
+                    done = event
+            if done is None:
+                time.sleep(0.05)
+        self.assertIsNotNone(done)
+        self.assertEqual(done.returncode, 0)
+        self.assertEqual(output, ["true", "true", "true"])
+
     def test_sequence_runs_commands_in_order(self):
         manager = JobManager()
         job = manager.start_sequence(

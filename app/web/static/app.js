@@ -268,8 +268,14 @@
     if (!data?.opened) {
       root.innerHTML = `<div class="stat-card"><div class="stat-label">${escapeHtml(t("Workspace"))}</div><div class="stat-value">${escapeHtml(t("No workspace"))}</div></div>`;
       $("#overview-environments").innerHTML = "";
+      const noLinks = $("#workspace-no-links");
+      noLinks.checked = false;
+      noLinks.disabled = true;
       return;
     }
+    const noLinks = $("#workspace-no-links");
+    noLinks.checked = Boolean(data.no_links);
+    noLinks.disabled = false;
     const installed = (data.envs || []).filter((env) => env.installed).length;
     root.innerHTML = `
       <div class="stat-card"><div class="stat-label">${escapeHtml(t("Packages"))}</div><div class="stat-value">${data.package_count || 0}</div></div>
@@ -283,6 +289,24 @@
         <div class="muted">${escapeHtml((env.features || []).join(", "))}</div>
         <div class="muted">${env.installed ? escapeHtml(t("Installed")) : escapeHtml(t("Not installed"))} · ${escapeHtml(env.prefix || "")}</div>
       </div>`).join("");
+  }
+
+  async function setWorkspaceNoLinks(enabled) {
+    try {
+      await api("/api/workspace/config", {
+        method: "POST",
+        body: { no_links: enabled },
+      });
+      state.data.no_links = enabled;
+      toast(
+        enabled
+          ? t("No-link mode enabled for all environments. Existing environments require reinstall to replace links.")
+          : t("No-link mode disabled for all environments.")
+      );
+    } catch (error) {
+      $("#workspace-no-links").checked = Boolean(state.data?.no_links);
+      toast(error.message, "error");
+    }
   }
 
   function filteredPackages() {
@@ -1054,6 +1078,8 @@
         <label>${escapeHtml(t("Platforms"))}</label>
         <input id="new-platforms" type="text" value="win-64">
       </div>
+      <label class="check-row"><input id="new-no-links" type="checkbox"><span>${escapeHtml(t("Do not use file links for any environment"))}</span></label>
+      <p class="muted">${escapeHtml(t("Stores .pixi-env-manager.json next to pixi.toml and applies to all environments."))}</p>
       <p class="muted">${escapeHtml(t("Creates only pixi.toml. The workspace opens in Base dependencies view."))}</p>
       <div class="modal-actions">
         <button class="button" data-close>${escapeHtml(t("Cancel"))}</button>
@@ -1070,6 +1096,7 @@
             path,
             channels: $("#new-channels", modal).value.split(/[,;\s]+/).filter(Boolean),
             platforms: $("#new-platforms", modal).value.split(/[,;\s]+/).filter(Boolean),
+            no_links: $("#new-no-links", modal).checked,
           },
         });
         addJob(job);
@@ -1090,6 +1117,7 @@
       done: false,
       returncode: null,
       createManifest: job.manifest || "",
+      createNoLinks: Boolean(job.no_links),
     });
     state.activeJob = job.id;
     renderOutputTabs();
@@ -1117,6 +1145,13 @@
           if (result.title) job.title = result.title;
           renderOutputTabs();
           if (result.returncode === 0 && job.createManifest) {
+            await api("/api/workspace/config", {
+              method: "POST",
+              body: {
+                manifest: job.createManifest,
+                no_links: Boolean(job.createNoLinks),
+              },
+            });
             await openWorkspace(job.createManifest);
           } else {
             await refreshWorkspace();
@@ -1293,6 +1328,8 @@
       toast(error.message, "error");
     }
 
+    $("#workspace-no-links").onchange = (event) =>
+      setWorkspaceNoLinks(event.target.checked);
     $("#open-workspace").onclick = () => openWorkspace($("#workspace-path").value.trim());
     $("#new-workspace").onclick = openNewWorkspace;
     $("#workspace-path").addEventListener("keydown", (event) => {

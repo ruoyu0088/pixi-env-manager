@@ -13,7 +13,7 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 from typing import Callable, Dict, List, Optional
 
-from .. import i18n
+from .. import i18n, workspace_config
 from ..jobs import JobManager, open_terminal
 from ..models import Package, TaskInfo, WorkspaceData, manifest_for_path
 from ..pixi import PixiClient, PixiError, find_pixi
@@ -444,6 +444,7 @@ class MainWindow:
             }
         )
         self.pixi = PixiClient(str(result["pixi_path"]) or "")
+        self.pixi.extra_env = self._pixi_env_extra()
         self.console.set_max_lines(int(result["console_max_lines"]))
         self._apply_theme(str(result["theme"]))
         if result.get("clear_history"):
@@ -589,6 +590,7 @@ class MainWindow:
         path = Path(str(result["path"]))
         channels = [str(item) for item in result.get("channels", [])]
         platforms = [str(item) for item in result.get("platforms", [])]
+        no_links = bool(result.get("no_links"))
         args = build_init_args(path, channels, platforms)
         title = "Create workspace {}".format(path.name)
         try:
@@ -598,8 +600,12 @@ class MainWindow:
                 cwd=path.parent if path.parent.exists() else None,
                 extra={
                     "workspace_init": str(path),
+                    "no_links": no_links,
                     "mutating": True,
                 },
+                env_extra=(
+                    workspace_config.no_link_env() if no_links else None
+                ),
             )
         except Exception as exc:
             self._report_error("Could not start command", exc)
@@ -711,6 +717,7 @@ class MainWindow:
         workspace = self.workspace
         if workspace is None:
             return
+        self.pixi.extra_env = self._pixi_env_extra()
         if self.environment not in workspace.env_names:
             default = workspace.default_env()
             self.environment = default.name if default else ""
@@ -1031,6 +1038,11 @@ class MainWindow:
     # ------------------------------------------------------------------
     # Commands / jobs
     # ------------------------------------------------------------------
+    def _pixi_env_extra(self) -> Dict[str, str]:
+        if self.workspace is not None and self.workspace.no_links:
+            return workspace_config.no_link_env()
+        return {}
+
     def _with_manifest(self, args: List[str], use_manifest: bool = True) -> List[str]:
         args = [str(item) for item in args]
         if (
@@ -1144,6 +1156,7 @@ class MainWindow:
                     else "",
                     "mutating": mutating,
                 },
+                env_extra=self._pixi_env_extra(),
             )
         except Exception as exc:
             self._report_error("Could not start command", exc)
@@ -1169,6 +1182,7 @@ class MainWindow:
                 cwd=self.workspace.root if self.workspace else None,
                 title=title,
                 terminal=str(self.state.get_setting("terminal", "") or ""),
+                env_extra=self._pixi_env_extra(),
             )
         except OSError as exc:
             self._report_error("Could not open terminal", exc)
@@ -1220,6 +1234,9 @@ class MainWindow:
             target = Path(workspace_init)
             manifest = target / "pixi.toml"
             if event.returncode == 0 and manifest.is_file():
+                workspace_config.set_no_links(
+                    manifest, bool(job.extra.get("no_links"))
+                )
                 self.state.set_base_mode(manifest, True)
                 self.open_environment(
                     manifest, preferred_env="default", add_recent=True
@@ -1449,12 +1466,44 @@ class MainWindow:
                 refresh=refresh,
                 stop_on_error=stop_on_error,
                 extra=job_extra,
+                env_extra=self._pixi_env_extra(),
             )
         except Exception as exc:
             self._report_error("Could not start command", exc)
             return
         self._job_started(job)
         self.set_status("Running: {}".format(title))
+
+    def set_workspace_no_links(self, enabled: bool) -> bool:
+        workspace = self.workspace
+        if workspace is None:
+            return False
+        try:
+            workspace_config.set_no_links(workspace.manifest, bool(enabled))
+        except OSError as exc:
+            self._report_error("Could not save workspace setting", exc)
+            return False
+        workspace.no_links = bool(enabled)
+        self.pixi.extra_env = self._pixi_env_extra()
+        self.overview_tab.refresh()
+        self.set_status(
+            "File-link setting saved for all environments"
+            if enabled
+            else "File-link setting disabled for all environments"
+        )
+        messagebox.showinfo(
+            "Workspace file links",
+            (
+                "No-link mode is enabled for all environments in this workspace.\n\n"
+                "Existing environments need Install / Update or reinstall before "
+                "their existing files become copies."
+                if enabled
+                else "No-link mode is disabled for all environments in this workspace.\n\n"
+                "Existing copied files are not changed automatically."
+            ),
+            parent=self.root,
+        )
+        return True
 
     def install_env(self) -> None:
         if not self._require_workspace():
@@ -1600,6 +1649,7 @@ class MainWindow:
                 title,
                 [self.pixi.require()] + full_args,
                 cwd=self.workspace.root,
+                env_extra=self._pixi_env_extra(),
             )
         except Exception as exc:
             self._report_error("Could not start task", exc)
@@ -1688,6 +1738,7 @@ class MainWindow:
                 title,
                 [self.pixi.require()] + args,
                 cwd=cwd,
+                env_extra=self._pixi_env_extra(),
                 extra={
                     "python_meta": {
                         "manifest": str(self.workspace.manifest),

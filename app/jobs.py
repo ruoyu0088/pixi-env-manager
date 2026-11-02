@@ -18,8 +18,10 @@ CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 CREATE_NEW_CONSOLE = getattr(subprocess, "CREATE_NEW_CONSOLE", 0x00000010)
 
 
-def child_env() -> Dict[str, str]:
+def child_env(extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     env = os.environ.copy()
+    if extra:
+        env.update({str(key): str(value) for key, value in extra.items()})
     env["PIXI_NO_PROGRESS"] = "true"
     env["PIXI_COLOR"] = "never"
     env["NO_COLOR"] = "1"
@@ -43,6 +45,7 @@ class Job:
     cancelled: bool = False
     extra: dict = field(default_factory=dict)
     commands: List[List[str]] = field(default_factory=list)
+    env_extra: Dict[str, str] = field(default_factory=dict)
 
     @property
     def elapsed(self) -> float:
@@ -99,14 +102,16 @@ class JobManager:
         cwd: Optional[Path] = None,
         refresh: bool = False,
         extra: Optional[dict] = None,
+        env_extra: Optional[Dict[str, str]] = None,
     ) -> Job:
         with self._lock:
             self._counter += 1
             job_id = self._counter
 
         command = [str(item) for item in args]
+        extra_env = {str(k): str(v) for k, v in (env_extra or {}).items()}
         try:
-            process = self._spawn(command, cwd)
+            process = self._spawn(command, cwd, extra_env)
         except OSError as exc:
             raise RuntimeError("Failed to start command: {}".format(exc)) from exc
 
@@ -120,6 +125,7 @@ class JobManager:
             refresh=refresh,
             command_line=subprocess.list2cmdline(command),
             extra=dict(extra or {}),
+            env_extra=extra_env,
         )
         with self._lock:
             self.jobs[job_id] = job
@@ -134,6 +140,7 @@ class JobManager:
         refresh: bool = False,
         extra: Optional[dict] = None,
         stop_on_error: bool = True,
+        env_extra: Optional[Dict[str, str]] = None,
     ) -> Job:
         normalized = [
             [str(item) for item in command] for command in commands if command
@@ -160,6 +167,7 @@ class JobManager:
                     "steps": len(normalized),
                 },
                 commands=normalized,
+                env_extra={str(k): str(v) for k, v in (env_extra or {}).items()},
             )
             self.jobs[job_id] = job
         threading.Thread(
@@ -170,12 +178,15 @@ class JobManager:
         return job
 
     def _spawn(
-        self, command: Sequence[str], cwd: Optional[Path]
+        self,
+        command: Sequence[str],
+        cwd: Optional[Path],
+        env_extra: Optional[Dict[str, str]] = None,
     ) -> subprocess.Popen:
         return subprocess.Popen(
             [str(item) for item in command],
             cwd=str(cwd) if cwd else None,
-            env=child_env(),
+            env=child_env(env_extra),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -247,7 +258,7 @@ class JobManager:
                 )
             )
             try:
-                process = self._spawn(command, cwd)
+                process = self._spawn(command, cwd, job.env_extra)
             except OSError as exc:
                 self.events.put(
                     JobEvent(
@@ -487,6 +498,7 @@ def open_terminal(
     cwd: Optional[Path] = None,
     title: str = "Pixi",
     terminal: str = "",
+    env_extra: Optional[Dict[str, str]] = None,
 ) -> subprocess.Popen:
     """Open a new terminal window running *args*.
 
@@ -501,13 +513,13 @@ def open_terminal(
         return subprocess.Popen(
             command,
             cwd=str(cwd) if cwd else None,
-            env=child_env(),
+            env=child_env(env_extra),
             creationflags=CREATE_NEW_CONSOLE,
         )
     # Best effort for non-Windows development environments.
     return subprocess.Popen(
         [str(item) for item in args],
         cwd=str(cwd) if cwd else None,
-        env=child_env(),
+        env=child_env(env_extra),
         start_new_session=True,
     )

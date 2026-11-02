@@ -271,6 +271,17 @@ def create_app(
     def api_auto_open_workspace():
         return jsonify(service.auto_open_recent())
 
+    @app.post("/api/workspace/config")
+    @_login_required
+    def api_workspace_config():
+        payload = request.get_json(silent=True) or {}
+        return jsonify(
+            service.set_workspace_no_links(
+                bool(payload.get("no_links")),
+                str(payload.get("manifest") or "") or None,
+            )
+        )
+
     @app.post("/api/workspace/open")
     @_login_required
     def api_open_workspace():
@@ -442,6 +453,7 @@ def create_app(
                     str(payload.get("path") or ""),
                     [str(item) for item in payload.get("channels") or []],
                     [str(item) for item in payload.get("platforms") or []],
+                    bool(payload.get("no_links")),
                 )
             )
         raise WebServiceError("Unknown job kind.")

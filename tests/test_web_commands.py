@@ -71,6 +71,29 @@ class WebCommandTests(unittest.TestCase):
         self.assertEqual(payload["error"], "")
         self.assertIn("init", payload["preview"])
 
+    def test_workspace_no_links_config(self):
+        manifest = Path(self.temp.name) / "pixi.toml"
+        manifest.write_text("[workspace]\nname = 'demo'\n", encoding="utf-8")
+        response = self.client.post(
+            "/api/workspace/config",
+            json={"manifest": str(manifest), "no_links": True},
+            headers={"X-CSRF-Token": self.csrf},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()["no_links"])
+        self.assertTrue(
+            (Path(self.temp.name) / ".pixi-env-manager.json").is_file()
+        )
+        response = self.client.post(
+            "/api/workspace/config",
+            json={"manifest": str(manifest), "no_links": False},
+            headers={"X-CSRF-Token": self.csrf},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(
+            (Path(self.temp.name) / ".pixi-env-manager.json").exists()
+        )
+
     def test_required_argument_error(self):
         response = self.client.post(
             "/api/commands/preview",
