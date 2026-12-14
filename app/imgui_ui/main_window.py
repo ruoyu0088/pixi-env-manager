@@ -1621,6 +1621,7 @@ def main(initial_path: Optional[Path] = None) -> None:
     runner_params.fps_idling.fps_idle = 6.0
 
     runner_params.callbacks.load_additional_fonts = app.on_load_fonts
+    runner_params.callbacks.setup_imgui_style = app.theme.apply
     runner_params.callbacks.post_init = app.on_post_init
     runner_params.callbacks.pre_new_frame = app.on_pre_new_frame
     runner_params.callbacks.show_gui = app.render_gui
