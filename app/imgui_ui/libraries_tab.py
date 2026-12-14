@@ -55,68 +55,41 @@ class ImGuiLibrariesTab:
         if workspace is None:
             self.packages = []
         elif base_mode:
-            self.packages = self._base_packages(workspace, env_name)
+            self.packages = self._base_packages(workspace)
         else:
             self.packages = list(workspace.packages_for_env(env_name))
+            for pkg in self.packages:
+                pkg.scope = workspace.scopes.scope_for(pkg.name)
         self._by_key = {self._pkg_key(p): p for p in self.packages}
         if self.selected_key not in self._by_key:
             self.selected_key = self._pkg_key(self.packages[0]) if self.packages else None
         self._cache_dirty = True
 
-    def _base_packages(self, workspace: WorkspaceData, env_name: str) -> List[Package]:
+    def _base_packages(self, workspace: WorkspaceData) -> List[Package]:
         installed = {
-            (p.kind, normalize_package_name(p.name)): p
-            for p in workspace.packages_for_env(env_name)
+            normalize_package_name(package.name): package
+            for package in workspace.packages_for_env("default")
         }
-        result: List[Package] = []
-        seen = set()
-        for kind, deps in (
-            ("conda", workspace.base_dependencies),
-            ("pypi", workspace.base_pypi_dependencies),
-        ):
-            for name, spec in sorted(deps.items()):
-                norm = normalize_package_name(name)
-                if (kind, norm) in seen:
-                    continue
-                seen.add((kind, norm))
-                found = installed.get((kind, norm))
-                if found is not None:
-                    pkg = Package(
-                        name=found.name,
-                        version=found.version,
-                        build=found.build,
-                        kind=found.kind,
-                        source=found.source,
+        packages: List[Package] = []
+        for spec in workspace.scopes.base_packages():
+            package = installed.get(normalize_package_name(spec.name))
+            if package is not None:
+                package.is_explicit = True
+                package.scope = "base"
+                packages.append(package)
+            else:
+                packages.append(
+                    Package(
+                        name=spec.name,
+                        version="—",
+                        kind=spec.kind,
                         is_explicit=True,
-                        requested_spec=spec,
-                        license=found.license,
-                        size=found.size,
-                        url=found.url,
-                        depends=list(found.depends),
-                        constrains=list(found.constrains),
-                        platform=found.platform,
-                        file_name=found.file_name,
-                        latest=found.latest,
-                        latest_error=found.latest_error,
-                        checking_latest=found.checking_latest,
-                        compatible_to=found.compatible_to,
-                        scope="base",
-                        installed=True,
-                    )
-                else:
-                    pkg = Package(
-                        name=name,
-                        version="",
-                        build="",
-                        kind=kind,
-                        source="manifest",
-                        is_explicit=True,
-                        requested_spec=spec,
-                        scope="base",
+                        requested_spec=spec.spec,
                         installed=False,
+                        scope="base",
                     )
-                result.append(pkg)
-        return result
+                )
+        return packages
 
     def set_loading(self, message: str) -> None:
         self.loading_text = i18n.translate_dynamic(message)
