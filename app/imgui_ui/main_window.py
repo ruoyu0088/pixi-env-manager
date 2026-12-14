@@ -87,6 +87,7 @@ class ImGuiMainApp:
         # Tab selection request ("overview" | "packages" | "tasks" | "python" | "commands" | "editor")
         self._select_tab: Optional[str] = None
         self._active_tab_key: str = "overview"
+        self._pending_theme: Optional[str] = None
 
     def _read_int_setting(self, key: str, default: int, lo: int, hi: int) -> int:
         try:
@@ -107,6 +108,21 @@ class ImGuiMainApp:
         self._refresh_pixi_badge()
 
     def on_pre_new_frame(self) -> None:
+        if self._pending_theme is not None:
+            new_theme = self._pending_theme
+            self._pending_theme = None
+            self.theme.apply(new_theme)
+            self.editor_tab.apply_theme(new_theme)
+            try:
+                rp = hello_imgui.get_runner_params()
+                rp.imgui_window_params.tweaked_theme.theme = (
+                    hello_imgui.ImGuiTheme_.imgui_colors_dark
+                    if self.theme.name == "dark"
+                    else hello_imgui.ImGuiTheme_.imgui_colors_light
+                )
+                rp.imgui_window_params.background_color = self.theme.colors["bg"]
+            except Exception:
+                pass
         self.fonts.apply_pending_updates()
 
     def on_before_exit(self) -> None:
@@ -1546,8 +1562,7 @@ class ImGuiMainApp:
         self._refresh_pixi_badge()
 
         i18n.set_language(language)
-        self.theme.apply(theme)
-        self.editor_tab.apply_theme(theme)
+        self._pending_theme = theme
         self.console.set_max_lines(console_max_lines)
         self.fonts.request_update(
             ui_font,

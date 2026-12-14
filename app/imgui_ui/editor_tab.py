@@ -236,6 +236,7 @@ class ImGuiEditorTab:
         avail_h = max(120.0, imgui.get_content_region_avail().y)
         self.app.fonts.push_mono()
         self.editor.render("##manifest_editor", ImVec2(-1, avail_h))
+        self._draw_current_line_highlight()
         imgui.pop_font()
 
         # Track modifications & validate live
@@ -244,3 +245,40 @@ class ImGuiEditorTab:
             self._dirty = current_text != self._original_text
             if current_text != self._last_checked_text:
                 self._validate(current_text)
+
+    def _draw_current_line_highlight(self) -> None:
+        """Draw a crisp full-width highlight band across the current cursor line."""
+        if self.path is None or not imgui.is_item_visible():
+            return
+        cur = self.editor.get_main_cursor_position()
+        line_pos = cte.TextEditor.DocPos(cur.line, 0)
+        if not self.editor.is_doc_pos_visible(line_pos):
+            return
+        r_min = imgui.get_item_rect_min()
+        r_max = imgui.get_item_rect_max()
+        line_h = self.editor.get_line_height()
+        if line_h <= 0:
+            return
+        y0 = self.editor.doc_pos2_screen_pos(line_pos).y
+        y1 = y0 + line_h
+        sb = imgui.get_style().scrollbar_size
+        clip_top = r_min.y + 1.0
+        clip_bottom = r_max.y - sb - 1.0
+        if y1 <= clip_top or y0 >= clip_bottom:
+            return
+        y0 = max(clip_top, y0)
+        y1 = min(clip_bottom, y1)
+        x0 = r_min.x + max(0.0, self.editor.get_text_left_margin() - 4.0)
+        x1 = r_max.x - sb - 2.0
+        if x1 <= x0:
+            return
+        dl = imgui.get_window_draw_list()
+        if self.app.theme.name == "dark":
+            fill = imgui.get_color_u32(imgui.ImVec4(0.38, 0.65, 0.98, 0.14))
+            edge = imgui.get_color_u32(imgui.ImVec4(0.38, 0.65, 0.98, 0.32))
+        else:
+            fill = imgui.get_color_u32(imgui.ImVec4(0.15, 0.39, 0.92, 0.09))
+            edge = imgui.get_color_u32(imgui.ImVec4(0.15, 0.39, 0.92, 0.24))
+        dl.add_rect_filled(ImVec2(x0, y0), ImVec2(x1, y1), fill)
+        dl.add_line(ImVec2(x0, y0), ImVec2(x1, y0), edge, 1.0)
+        dl.add_line(ImVec2(x0, y1), ImVec2(x1, y1), edge, 1.0)
