@@ -666,5 +666,6 @@
   "Path copied to clipboard": "路径已复制到剪贴板",
   "(will clear on Save)": "（保存时清空）",
   "UI: Pixi Environment Manager · Font Preview 0123456789": "UI: Pixi Environment Manager · 中文界面字体预览 0123456789",
-  "Mono: pixi run -e default python app.py  |  0O 1lI [] {}": "Mono: pixi run -e default python app.py  |  中文等宽对齐 0O 1lI [] {}"
+  "Mono: pixi run -e default python app.py  |  0O 1lI [] {}": "Mono: pixi run -e default python app.py  |  中文等宽对齐 0O 1lI [] {}",
+  "Sidebar": "边栏"
 }

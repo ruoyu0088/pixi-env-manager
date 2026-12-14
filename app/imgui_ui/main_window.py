@@ -345,6 +345,8 @@ class ImGuiMainApp:
 
             env_manage_lbl = i18n.t("Environments  ▾")
             refresh_lbl = i18n.t("Refresh")
+            sidebar_lbl = i18n.t("Sidebar")
+            console_lbl = i18n.t("Console")
             settings_lbl = i18n.t("Settings")
             btn_w = lambda lbl: imgui.calc_text_size(lbl).x + pad_x
 
@@ -355,9 +357,9 @@ class ImGuiMainApp:
                 + sp_x
                 + btn_w(refresh_lbl)
                 + sp_x
-                + btn_w("◧")
+                + btn_w(sidebar_lbl)
                 + sp_x
-                + btn_w("⬓")
+                + btn_w(console_lbl)
                 + sp_x
                 + btn_w(settings_lbl)
             )
@@ -426,11 +428,11 @@ class ImGuiMainApp:
             imgui.end_disabled()
 
             imgui.same_line()
-            if imgui.button("◧##toggle_sb"):
+            if imgui.button(f"{sidebar_lbl}##toggle_sb"):
                 self._sidebar_collapsed = not self._sidebar_collapsed
             tooltip(i18n.t("Toggle Sidebar (Ctrl+B)"))
             imgui.same_line()
-            if imgui.button("⬓##toggle_con"):
+            if imgui.button(f"{console_lbl}##toggle_con"):
                 self._console_collapsed = not self._console_collapsed
             tooltip(i18n.t("Toggle Console (Ctrl+J)"))
             imgui.same_line()

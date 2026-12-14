@@ -38,6 +38,9 @@ class ImGuiEditorTab:
         self.editor.set_tab_size(2)
         self.editor.set_insert_spaces_on_tabs(True)
         self.editor.set_find_replace_enabled(True)
+        lang = cte.TextEditor.lookup_language("TOML") or cte.TextEditor.lookup_language("Python")
+        if lang is not None:
+            self.editor.set_language(lang)
         self.apply_theme(app.theme.name)
 
     @property

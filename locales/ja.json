@@ -666,5 +666,6 @@
   "Path copied to clipboard": "パスをクリップボードにコピーしました",
   "(will clear on Save)": "（保存時にクリア）",
   "UI: Pixi Environment Manager · Font Preview 0123456789": "UI: Pixi Environment Manager · 日本語フォントプレビュー 0123456789",
-  "Mono: pixi run -e default python app.py  |  0O 1lI [] {}": "Mono: pixi run -e default python app.py  |  等幅フォント 0O 1lI [] {}"
+  "Mono: pixi run -e default python app.py  |  0O 1lI [] {}": "Mono: pixi run -e default python app.py  |  等幅フォント 0O 1lI [] {}",
+  "Sidebar": "サイドバー"
 }
