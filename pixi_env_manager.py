@@ -27,12 +27,60 @@ def _parse_option(argv: list[str], name: str, default: str) -> str:
 def _usage() -> None:
     print("Pixi Environment Manager")
     print("")
-    print("  start.bat                         Start the Tk desktop UI")
+    print("  start.bat                         Start desktop UI (ImGui by default, Tk fallback)")
+    print("  start.bat --imgui                 Force the ImGui desktop UI")
+    print("  start.bat --tk                    Force the Tkinter desktop UI")
     print("  start.bat --web                   Start the Web UI on 127.0.0.1:8010")
     print("  start.bat --web --host 0.0.0.0 --port 8010")
     print("  start.bat --web --set-password    Set the Web UI password")
     print("  start.bat --web --open            Open the browser after starting")
     print("")
+
+
+def _extract_initial_path(argv: list[str]) -> Path | None:
+    skip_next = False
+    for item in argv:
+        if skip_next:
+            skip_next = False
+            continue
+        if item in ("--host", "--port"):
+            skip_next = True
+            continue
+        if item.startswith("-"):
+            continue
+        return Path(item)
+    return None
+
+
+def _run_tk(initial_path: Path | None) -> None:
+    from app.ui.main_window import main as run_tk_gui
+
+    if initial_path is not None:
+        sys.argv = [sys.argv[0], str(initial_path)]
+    else:
+        sys.argv = [sys.argv[0]]
+    run_tk_gui()
+
+
+def _run_desktop(argv: list[str]) -> None:
+    force_tk = "--tk" in argv
+    force_imgui = "--imgui" in argv
+    initial_path = _extract_initial_path(argv)
+
+    if force_tk:
+        _run_tk(initial_path)
+        return
+
+    try:
+        import imgui_bundle  # noqa: F401
+        from app.imgui_ui.main_window import main as run_imgui_gui
+    except ImportError:
+        if force_imgui:
+            raise
+        _run_tk(initial_path)
+        return
+
+    run_imgui_gui(initial_path=initial_path)
 
 
 def _run_web(argv: list[str]) -> int:
@@ -67,9 +115,7 @@ def main() -> None:
     if "--web" in argv:
         raise SystemExit(_run_web(argv))
 
-    from app.ui.main_window import main as run_gui
-
-    run_gui()
+    _run_desktop(argv)
 
 
 if __name__ == "__main__":

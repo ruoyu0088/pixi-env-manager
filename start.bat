@@ -4,9 +4,9 @@ cd /d "%~dp0"
 set "PYTHONW="
 
 if defined PIXI_ENV_MANAGER_PYTHON (
-    "%PIXI_ENV_MANAGER_PYTHON%" -c "import tkinter" >nul 2>nul
+    "%PIXI_ENV_MANAGER_PYTHON%" -c "import importlib.util, sys; sys.exit(0 if (importlib.util.find_spec('imgui_bundle') or importlib.util.find_spec('tkinter')) else 1)" >nul 2>nul
     if errorlevel 1 (
-        echo [ERROR] PIXI_ENV_MANAGER_PYTHON cannot import tkinter:
+        echo [ERROR] PIXI_ENV_MANAGER_PYTHON cannot import imgui_bundle or tkinter:
         echo %PIXI_ENV_MANAGER_PYTHON%
         pause
         exit /b 1
@@ -24,7 +24,7 @@ if exist "C:\pixi_env\.pixi\envs\default\pythonw.exe" (
 rem Per-user and machine-wide standard Python installations.
 for /d %%D in ("%LOCALAPPDATA%\Programs\Python\Python3*") do (
     if exist "%%~fD\pythonw.exe" (
-        "%%~fD\pythonw.exe" -c "import tkinter" >nul 2>nul
+        "%%~fD\pythonw.exe" -c "import importlib.util, sys; sys.exit(0 if (importlib.util.find_spec('imgui_bundle') or importlib.util.find_spec('tkinter')) else 1)" >nul 2>nul
         if not errorlevel 1 (
             set "PYTHONW=%%~fD\pythonw.exe"
             goto :run
@@ -33,7 +33,7 @@ for /d %%D in ("%LOCALAPPDATA%\Programs\Python\Python3*") do (
 )
 for /d %%D in ("C:\Python3*") do (
     if exist "%%~fD\pythonw.exe" (
-        "%%~fD\pythonw.exe" -c "import tkinter" >nul 2>nul
+        "%%~fD\pythonw.exe" -c "import importlib.util, sys; sys.exit(0 if (importlib.util.find_spec('imgui_bundle') or importlib.util.find_spec('tkinter')) else 1)" >nul 2>nul
         if not errorlevel 1 (
             set "PYTHONW=%%~fD\pythonw.exe"
             goto :run
@@ -43,14 +43,14 @@ for /d %%D in ("C:\Python3*") do (
 
 rem Any pythonw.exe on PATH (verified without opening a console window).
 for /f "delims=" %%I in ('where pythonw 2^>nul') do (
-    "%%I" -c "import tkinter" >nul 2>nul
+    "%%I" -c "import importlib.util, sys; sys.exit(0 if (importlib.util.find_spec('imgui_bundle') or importlib.util.find_spec('tkinter')) else 1)" >nul 2>nul
     if not errorlevel 1 (
         set "PYTHONW=%%I"
         goto :run
     )
 )
 
-echo [ERROR] No working Python 3 with Tkinter was found.
+echo [ERROR] No working Python 3 with imgui-bundle or Tkinter was found.
 echo Install Python 3.9+ from python.org (include Tcl/Tk),
 echo or set PIXI_ENV_MANAGER_PYTHON to a pythonw.exe path.
 pause

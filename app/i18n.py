@@ -10,10 +10,16 @@ from __future__ import annotations
 import json
 import re
 import string
-import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox, ttk
 from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+try:
+    import tkinter as tk
+    from tkinter import messagebox, ttk
+except ImportError:  # pragma: no cover - headless / imgui-only environments
+    tk = None  # type: ignore[assignment]
+    messagebox = None  # type: ignore[assignment]
+    ttk = None  # type: ignore[assignment]
 
 LANGUAGES: Dict[str, str] = {
     "zh": "中文",

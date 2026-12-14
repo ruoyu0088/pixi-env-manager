@@ -21,6 +21,10 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "console_max_lines": 50000,
     "last_open_dir": "",
     "command_history": [],
+    "imgui_ui_font": "",
+    "imgui_ui_font_size": 16,
+    "imgui_mono_font": "",
+    "imgui_mono_font_size": 15,
 }
 
 DEFAULT_STATE: Dict[str, Any] = {
