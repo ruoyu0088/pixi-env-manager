@@ -86,6 +86,7 @@ class ImGuiMainApp:
 
         # Tab selection request ("overview" | "packages" | "tasks" | "python" | "commands" | "editor")
         self._select_tab: Optional[str] = None
+        self._active_tab_key: str = "overview"
 
     def _read_int_setting(self, key: str, default: int, lo: int, hi: int) -> int:
         try:
@@ -329,35 +330,69 @@ class ImGuiMainApp:
             imgui.text_colored(c["muted"], "|")
             imgui.same_line()
 
+            # Compute exact width of right-side controls so nothing ever clips
+            style = imgui.get_style()
+            pad_x = style.frame_padding.x * 2.0
+            sp_x = style.item_spacing.x
+            frame_h = imgui.get_frame_height()
+
+            base_label = self._base_label()
+            env_items = [base_label] + (list(self.workspace.env_names) if self.workspace else [])
+            max_env_text_w = max(
+                (imgui.calc_text_size(item).x for item in env_items), default=120.0
+            )
+            env_combo_w = max(185.0, min(260.0, max_env_text_w + frame_h + pad_x + 12.0))
+
+            env_manage_lbl = i18n.t("Environments  ▾")
+            refresh_lbl = i18n.t("Refresh")
+            settings_lbl = i18n.t("Settings")
+            btn_w = lambda lbl: imgui.calc_text_size(lbl).x + pad_x
+
+            right_w = (
+                env_combo_w
+                + sp_x
+                + btn_w(env_manage_lbl)
+                + sp_x
+                + btn_w(refresh_lbl)
+                + sp_x
+                + btn_w("◧")
+                + sp_x
+                + btn_w("⬓")
+                + sp_x
+                + btn_w(settings_lbl)
+            )
+
+            win_w = imgui.get_window_width()
+            right_start_x = win_w - right_w - style.window_padding.x
+
             if self.workspace:
                 ws_name = truncate_text(self.workspace.name or self.workspace.root.name, 24)
                 imgui.text_unformatted(ws_name)
-                imgui.same_line()
-                short_path = shorten_path(str(self.workspace.manifest), 40)
-                imgui.text_colored(c["muted"], short_path)
-                if imgui.is_item_clicked():
-                    copy_text(str(self.workspace.manifest))
-                    self.set_status("Path copied to clipboard")
-                tooltip(str(self.workspace.manifest))
+                cur_x = imgui.get_cursor_pos_x() + imgui.calc_text_size(ws_name).x
+                avail_for_path = right_start_x - cur_x - 24.0
+                if avail_for_path > 80.0:
+                    imgui.same_line()
+                    max_chars = max(16, int(avail_for_path / max(6.0, imgui.get_font_size() * 0.55)))
+                    short_path = shorten_path(str(self.workspace.manifest), max_chars)
+                    imgui.text_colored(c["muted"], short_path)
+                    if imgui.is_item_clicked():
+                        copy_text(str(self.workspace.manifest))
+                        self.set_status("Path copied to clipboard")
+                    tooltip(str(self.workspace.manifest))
             else:
                 imgui.text_colored(c["muted"], i18n.t("Open a pixi.toml / pyproject.toml"))
 
-            # Right-aligned controls
-            right_w = 470.0
-            avail_x = imgui.get_window_width()
             cur_x = imgui.get_cursor_pos_x()
-            if avail_x - right_w > cur_x + 12:
-                imgui.same_line(avail_x - right_w)
+            if right_start_x > cur_x + 8.0:
+                imgui.same_line(right_start_x)
             else:
                 imgui.same_line()
 
             # Environment selector combo
             imgui.begin_disabled(self.workspace is None or self._loading)
-            base_label = self._base_label()
-            env_items = [base_label] + (list(self.workspace.env_names) if self.workspace else [])
             current_display = base_label if self.base_mode else (self.environment or "")
             cur_idx = env_items.index(current_display) if current_display in env_items else 0
-            imgui.set_next_item_width(148)
+            imgui.set_next_item_width(env_combo_w)
             changed, new_idx = imgui.combo("##env_combo", cur_idx, env_items)
             if changed and 0 <= new_idx < len(env_items):
                 chosen = env_items[new_idx]
@@ -369,7 +404,7 @@ class ImGuiMainApp:
 
             imgui.same_line()
             imgui.begin_disabled(self.workspace is None or self._loading)
-            if imgui.button(i18n.t("Environments  ▾")):
+            if imgui.button(env_manage_lbl):
                 imgui.open_popup("##env_manage_popup")
             if imgui.begin_popup("##env_manage_popup"):
                 if imgui.menu_item_simple(i18n.t("Add Environment…")):
@@ -386,7 +421,7 @@ class ImGuiMainApp:
                     self.open_remove_environment()
                 imgui.end_popup()
             imgui.same_line()
-            if imgui.button(i18n.t("Refresh")):
+            if imgui.button(refresh_lbl):
                 self.refresh_current()
             imgui.end_disabled()
 
@@ -399,7 +434,7 @@ class ImGuiMainApp:
                 self._console_collapsed = not self._console_collapsed
             tooltip(i18n.t("Toggle Console (Ctrl+J)"))
             imgui.same_line()
-            if imgui.button(i18n.t("Settings")):
+            if imgui.button(settings_lbl):
                 self.modals.open_settings()
         imgui.end_child()
         imgui.pop_style_color()
@@ -428,8 +463,14 @@ class ImGuiMainApp:
                 if self._select_tab == key:
                     flags |= imgui.TabItemFlags_.set_selected
                     self._select_tab = None
+                is_active = key == self._active_tab_key
+                if is_active:
+                    imgui.push_style_color(imgui.Col_.text, imgui.ImVec4(1.0, 1.0, 1.0, 1.0))
                 opened, _ = imgui.begin_tab_item(f"{label}###tab_{key}", None, flags)
+                if is_active:
+                    imgui.pop_style_color()
                 if opened:
+                    self._active_tab_key = key
                     render_fn()
                     imgui.end_tab_item()
             imgui.end_tab_bar()

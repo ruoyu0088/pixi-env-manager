@@ -188,12 +188,17 @@ class ImGuiConsolePanel:
                     self._select_tab_id = None
                 prefix = "● " if tab.running else ""
                 tab_label = f"{prefix}{i18n.t('System') if tab.job_id is None else tab.title}###{tab.tab_id}"
+                is_active = tab.tab_id == self._active_tab_id
+                if is_active:
+                    imgui.push_style_color(imgui.Col_.text, imgui.ImVec4(1.0, 1.0, 1.0, 1.0))
                 if tab.job_id is not None and not tab.running:
                     opened, keep = imgui.begin_tab_item(tab_label, True, flags)
                     if not keep:
                         to_close = tab.job_id
                 else:
                     opened, _ = imgui.begin_tab_item(tab_label, None, flags)
+                if is_active:
+                    imgui.pop_style_color()
 
                 if opened:
                     self._active_tab_id = tab.tab_id
