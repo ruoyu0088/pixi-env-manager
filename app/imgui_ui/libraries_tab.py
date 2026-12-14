@@ -369,7 +369,8 @@ class ImGuiLibrariesTab:
 
         # Package details footer
         imgui.spacing()
-        if imgui.begin_child("##pkg_details", ImVec2(0, detail_h), imgui.ChildFlags_.borders):
+        no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
+        if imgui.begin_child("##pkg_details", ImVec2(0, detail_h), imgui.ChildFlags_.borders, no_scroll):
             if selected is None:
                 imgui.text_colored(c["muted"], i18n.t("Select a package to view details."))
             else:

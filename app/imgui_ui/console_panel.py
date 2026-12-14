@@ -134,7 +134,8 @@ class ImGuiConsolePanel:
 
     def render(self, height: float) -> None:
         c = self.app.theme.colors
-        if not imgui.begin_child("##console_panel", ImVec2(0, height), imgui.ChildFlags_.borders):
+        no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
+        if not imgui.begin_child("##console_panel", ImVec2(0, height), imgui.ChildFlags_.borders, no_scroll):
             imgui.end_child()
             return
 

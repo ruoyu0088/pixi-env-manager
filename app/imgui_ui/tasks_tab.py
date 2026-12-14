@@ -173,7 +173,8 @@ class ImGuiTasksTab:
 
         # Details card
         imgui.spacing()
-        if imgui.begin_child("##task_detail_card", ImVec2(0, detail_h), imgui.ChildFlags_.borders):
+        no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
+        if imgui.begin_child("##task_detail_card", ImVec2(0, detail_h), imgui.ChildFlags_.borders, no_scroll):
             imgui.text_colored(c["muted"], i18n.t("Task Details"))
             imgui.separator()
             if imgui.begin_table("##task_det_tbl", 2, imgui.TableFlags_.sizing_stretch_prop):

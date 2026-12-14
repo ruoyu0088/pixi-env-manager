@@ -190,7 +190,8 @@ class ImGuiCommandsTab:
         imgui.same_line()
 
         # Right side: form + help + preview
-        if imgui.begin_child("##cmd_right", ImVec2(0, body_h), imgui.ChildFlags_.none):
+        no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
+        if imgui.begin_child("##cmd_right", ImVec2(0, body_h), imgui.ChildFlags_.none, no_scroll):
             imgui.text_unformatted(i18n.t(spec.title))
             if spec.summary:
                 imgui.push_text_wrap_pos(0.0)
@@ -239,7 +240,7 @@ class ImGuiCommandsTab:
 
         # Bottom manual command line
         imgui.spacing()
-        if imgui.begin_child("##cmd_manual", ImVec2(0, manual_h), imgui.ChildFlags_.borders):
+        if imgui.begin_child("##cmd_manual", ImVec2(0, manual_h), imgui.ChildFlags_.borders, no_scroll):
             imgui.text_colored(c["muted"], i18n.t("Manual Command Line"))
             imgui.same_line()
             history = self.app.state.get_setting("command_history", []) or []

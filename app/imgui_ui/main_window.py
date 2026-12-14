@@ -206,23 +206,47 @@ class ImGuiMainApp:
         self._poll_events()
         self._handle_shortcuts()
 
+        vp = imgui.get_main_viewport()
+        imgui.set_next_window_pos(vp.pos)
+        imgui.set_next_window_size(vp.size)
+        root_flags = (
+            imgui.WindowFlags_.no_title_bar
+            | imgui.WindowFlags_.no_resize
+            | imgui.WindowFlags_.no_move
+            | imgui.WindowFlags_.no_collapse
+            | imgui.WindowFlags_.no_bring_to_front_on_focus
+            | imgui.WindowFlags_.no_nav_focus
+            | imgui.WindowFlags_.no_scrollbar
+            | imgui.WindowFlags_.no_scroll_with_mouse
+        )
+        imgui.push_style_var(imgui.StyleVar_.window_rounding, 0.0)
+        imgui.push_style_var(imgui.StyleVar_.window_border_size, 0.0)
+        imgui.begin("##PixiEnvManagerRoot", None, root_flags)
+        imgui.pop_style_var(2)
+
+        style = imgui.get_style()
+        no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
         avail = imgui.get_content_region_avail()
-        topbar_h = 38.0
-        statusbar_h = 26.0
+        frame_h = imgui.get_frame_height()
+        topbar_h = frame_h + style.window_padding.y * 2.0 + 2.0
+        statusbar_h = imgui.get_text_line_height() + style.window_padding.y * 2.0 + 2.0
         splitter_h = 6.0
+        spacing_y = style.item_spacing.y
 
         self._render_topbar(topbar_h)
 
-        body_total_h = max(200.0, avail.y - topbar_h - statusbar_h - 10.0)
+        # Account for vertical spacing between topbar, top_area, optional splitter+console, statusbar
         if self._console_collapsed:
+            body_total_h = max(160.0, avail.y - topbar_h - statusbar_h - spacing_y * 2.0)
             top_h = body_total_h
             console_h = 0.0
         else:
+            body_total_h = max(220.0, avail.y - topbar_h - statusbar_h - spacing_y * 4.0 - splitter_h)
             console_h = max(110.0, min(float(self._console_height), body_total_h - 180.0))
-            top_h = max(160.0, body_total_h - console_h - splitter_h)
+            top_h = max(160.0, body_total_h - console_h)
 
         # --- Top area: Sidebar + Tabs ---
-        if imgui.begin_child("##main_top_area", ImVec2(0, top_h), imgui.ChildFlags_.none):
+        if imgui.begin_child("##main_top_area", ImVec2(0, top_h), imgui.ChildFlags_.none, no_scroll):
             top_avail = imgui.get_content_region_avail()
             vsplit_w = 6.0
             if not self._sidebar_collapsed:
@@ -257,6 +281,7 @@ class ImGuiMainApp:
 
         self._render_statusbar(statusbar_h)
         self.modals.render()
+        imgui.end()
 
     def _handle_shortcuts(self) -> None:
         io = imgui.get_io()
@@ -273,8 +298,9 @@ class ImGuiMainApp:
 
     def _render_topbar(self, height: float) -> None:
         c = self.theme.colors
+        no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
         imgui.push_style_color(imgui.Col_.child_bg, c["topbar"])
-        if imgui.begin_child("##topbar", ImVec2(0, height), imgui.ChildFlags_.borders):
+        if imgui.begin_child("##topbar", ImVec2(0, height), imgui.ChildFlags_.borders, no_scroll):
             with self.theme.accent_button():
                 if imgui.button(i18n.t("Open Environment")):
                     self.open_environment_dialog()
@@ -379,7 +405,8 @@ class ImGuiMainApp:
         imgui.pop_style_color()
 
     def _render_center_tabs(self, height: float) -> None:
-        if not imgui.begin_child("##center_tabs_panel", ImVec2(0, height), imgui.ChildFlags_.borders):
+        no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
+        if not imgui.begin_child("##center_tabs_panel", ImVec2(0, height), imgui.ChildFlags_.borders, no_scroll):
             imgui.end_child()
             return
 
@@ -411,8 +438,9 @@ class ImGuiMainApp:
 
     def _render_statusbar(self, height: float) -> None:
         c = self.theme.colors
+        no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
         imgui.push_style_color(imgui.Col_.child_bg, c["topbar"])
-        if imgui.begin_child("##statusbar", ImVec2(0, height), imgui.ChildFlags_.borders):
+        if imgui.begin_child("##statusbar", ImVec2(0, height), imgui.ChildFlags_.borders, no_scroll):
             imgui.text_colored(
                 c["danger"] if self.status_danger else c["text"],
                 self.status_text,
@@ -1540,7 +1568,7 @@ def main(initial_path: Optional[Path] = None) -> None:
     runner_params.ini_folder_type = hello_imgui.IniFolderType.app_user_config_folder
 
     runner_params.imgui_window_params.default_imgui_window_type = (
-        hello_imgui.DefaultImGuiWindowType.provide_full_screen_window
+        hello_imgui.DefaultImGuiWindowType.no_default_window
     )
     runner_params.imgui_window_params.show_menu_bar = False
     runner_params.imgui_window_params.show_status_bar = False

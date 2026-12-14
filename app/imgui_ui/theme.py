@@ -98,6 +98,9 @@ class ImGuiTheme:
         style.scrollbar_rounding = 6.0
         style.grab_rounding = 4.0
         style.tab_rounding = 4.0
+        style.tab_border_size = 1.0
+        style.tab_bar_border_size = 2.0
+        style.tab_bar_overline_size = 3.0
         style.window_border_size = 1.0
         style.child_border_size = 1.0
         style.frame_border_size = 1.0
@@ -122,9 +125,26 @@ class ImGuiTheme:
         set_col(imgui.Col_.button, c["panel_alt"])
         set_col(imgui.Col_.button_hovered, c["selected"])
         set_col(imgui.Col_.button_active, c["accent"])
-        set_col(imgui.Col_.tab, c["panel_alt"])
-        set_col(imgui.Col_.tab_hovered, c["selected"])
-        set_col(imgui.Col_.tab_selected, c["panel"])
+        if self.name == "dark":
+            tab_idle = _hex("#1B1E26")
+            tab_hover = _hex("#2B3B59")
+            tab_sel = _hex("#25467A")
+            tab_overline = _hex("#60A5FA")
+            tab_dim_sel = _hex("#223A63")
+        else:
+            tab_idle = _hex("#E2E8F0")
+            tab_hover = _hex("#CFE2FF")
+            tab_sel = _hex("#BFDBFE")
+            tab_overline = _hex("#2563EB")
+            tab_dim_sel = _hex("#DBEAFE")
+
+        set_col(imgui.Col_.tab, tab_idle)
+        set_col(imgui.Col_.tab_hovered, tab_hover)
+        set_col(imgui.Col_.tab_selected, tab_sel)
+        set_col(imgui.Col_.tab_selected_overline, tab_overline)
+        set_col(imgui.Col_.tab_dimmed, tab_idle)
+        set_col(imgui.Col_.tab_dimmed_selected, tab_dim_sel)
+        set_col(imgui.Col_.tab_dimmed_selected_overline, tab_overline)
         set_col(imgui.Col_.table_header_bg, c["panel_alt"])
         set_col(imgui.Col_.table_border_strong, c["border"])
         set_col(imgui.Col_.table_border_light, c["border"])

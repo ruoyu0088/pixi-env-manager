@@ -26,14 +26,17 @@ class ImGuiSidebar:
 
     def render(self, width: float, height: float) -> None:
         c = self.app.theme.colors
-        if not imgui.begin_child("##sidebar_root", ImVec2(width, height), imgui.ChildFlags_.borders):
+        no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
+        if not imgui.begin_child("##sidebar_root", ImVec2(width, height), imgui.ChildFlags_.borders, no_scroll):
             imgui.end_child()
             return
 
         avail = imgui.get_content_region_avail()
+        spacing_y = imgui.get_style().item_spacing.y
         splitter_h = 6.0
-        top_h = max(100.0, min(avail.y - 100.0 - splitter_h, avail.y * self._split_ratio))
-        bottom_h = max(80.0, avail.y - top_h - splitter_h)
+        usable_h = max(180.0, avail.y - splitter_h - spacing_y * 2.0)
+        top_h = max(90.0, min(usable_h - 90.0, usable_h * self._split_ratio))
+        bottom_h = max(80.0, usable_h - top_h)
 
         # --- Quick Tasks ---
         tasks: List[TaskInfo] = (
@@ -41,7 +44,7 @@ class ImGuiSidebar:
             if self.workspace and self.env_name
             else []
         )
-        if imgui.begin_child("##sidebar_tasks_box", ImVec2(0, top_h), imgui.ChildFlags_.none):
+        if imgui.begin_child("##sidebar_tasks_box", ImVec2(0, top_h), imgui.ChildFlags_.none, no_scroll):
             imgui.text_unformatted(i18n.t("Quick Tasks"))
             imgui.same_line()
             imgui.text_colored(c["muted"], f"({len(tasks)})")
@@ -62,9 +65,9 @@ class ImGuiSidebar:
         imgui.invisible_button("##sidebar_vsplit", ImVec2(-1, splitter_h))
         if imgui.is_item_hovered() or imgui.is_item_active():
             imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ns)
-        if imgui.is_item_active() and avail.y > 0:
+        if imgui.is_item_active() and usable_h > 0:
             delta = imgui.get_io().mouse_delta.y
-            self._split_ratio = max(0.2, min(0.8, (top_h + delta) / avail.y))
+            self._split_ratio = max(0.2, min(0.8, (top_h + delta) / usable_h))
 
         # --- Python Programs ---
         runs: List[dict] = (
@@ -72,7 +75,7 @@ class ImGuiSidebar:
             if self.workspace and self.env_name
             else []
         )
-        if imgui.begin_child("##sidebar_py_box", ImVec2(0, bottom_h), imgui.ChildFlags_.none):
+        if imgui.begin_child("##sidebar_py_box", ImVec2(0, bottom_h), imgui.ChildFlags_.none, no_scroll):
             imgui.text_unformatted(i18n.t("Python Programs"))
             imgui.same_line()
             imgui.text_colored(c["muted"], f"({len(runs)})")

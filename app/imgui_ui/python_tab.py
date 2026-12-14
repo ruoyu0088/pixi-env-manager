@@ -128,7 +128,13 @@ class ImGuiPythonTab:
         imgui.separator()
         imgui.spacing()
 
-        if imgui.begin_child("##py_form", ImVec2(0, 210), imgui.ChildFlags_.borders):
+        no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
+        if imgui.begin_child(
+            "##py_form",
+            ImVec2(0, 0),
+            imgui.ChildFlags_.borders | imgui.ChildFlags_.auto_resize_y,
+            no_scroll,
+        ):
             imgui.text_colored(c["muted"], i18n.t("Program"))
             imgui.separator()
             imgui.spacing()

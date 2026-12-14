@@ -33,8 +33,14 @@ class ImGuiOverviewTab:
         imgui.separator()
         imgui.spacing()
 
-        # Workspace info card
-        if imgui.begin_child("##overview_card", ImVec2(0, 232), imgui.ChildFlags_.borders):
+        # Workspace info card (auto-resizes to exact content height, never scrolls)
+        no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
+        if imgui.begin_child(
+            "##overview_card",
+            ImVec2(0, 0),
+            imgui.ChildFlags_.borders | imgui.ChildFlags_.auto_resize_y,
+            no_scroll,
+        ):
             imgui.text_colored(c["muted"], i18n.t("Workspace"))
             imgui.separator()
 
