@@ -144,7 +144,7 @@ class ImGuiOverviewTab:
             if warnings:
                 imgui.spacing()
                 imgui.push_text_wrap_pos(0.0)
-                imgui.text_colored(c["warning"], "  ".join("⚠ " + w for w in warnings))
+                imgui.text_colored(c["warning"], "  ".join("[!] " + w for w in warnings))
                 imgui.pop_text_wrap_pos()
 
         # Environments table

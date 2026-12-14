@@ -105,6 +105,7 @@ class ModalManager:
         self._set_mono_font_search = ""
         self._set_mono_only_hint = False
         self._set_error = ""
+        self._settings_active_tab = "general"
 
     # ------------------------------------------------------------------
     # Public openers
@@ -790,12 +791,20 @@ class ModalManager:
             return
 
         if imgui.begin_tab_bar("##settings_tabs"):
-            if imgui.begin_tab_item(i18n.t("General"))[0]:
-                self._render_settings_general()
-                imgui.end_tab_item()
-            if imgui.begin_tab_item(i18n.t("Fonts"))[0]:
-                self._render_settings_fonts()
-                imgui.end_tab_item()
+            for tab_key, tab_lbl, render_fn in (
+                ("general", i18n.t("General"), self._render_settings_general),
+                ("fonts", i18n.t("Fonts"), self._render_settings_fonts),
+            ):
+                is_active = self._settings_active_tab == tab_key
+                if is_active:
+                    imgui.push_style_color(imgui.Col_.text, imgui.ImVec4(1.0, 1.0, 1.0, 1.0))
+                opened_tab, _ = imgui.begin_tab_item(f"{tab_lbl}###set_tab_{tab_key}")
+                if is_active:
+                    imgui.pop_style_color()
+                if opened_tab:
+                    self._settings_active_tab = tab_key
+                    render_fn()
+                    imgui.end_tab_item()
             imgui.end_tab_bar()
 
         if self._set_error:

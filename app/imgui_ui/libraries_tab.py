@@ -393,7 +393,7 @@ class ImGuiLibrariesTab:
                         ("Type", "PyPI" if selected.kind == "pypi" else "Conda", "Build", selected.build or "—"),
                         ("Spec", selected.requested_spec or "—", "License", selected.license or "—"),
                         ("Channel", selected.source or "—", "Size", format_size(selected.size) if selected.size else "—"),
-                        ("Platform", selected.platform or "—", "Depends", str(len(selected.depends))),
+                        ("Platform", selected.platform or "—", "Dependencies", str(len(selected.depends))),
                     ]
                     for k1, v1, k2, v2 in pairs:
                         imgui.table_next_row()

@@ -34,6 +34,7 @@ class ImGuiEditorTab:
 
         self.editor = cte.TextEditor()
         self.editor.set_show_line_numbers_enabled(True)
+        self.editor.set_show_current_line_highlight_enabled(False)
         self.editor.set_show_whitespaces_enabled(False)
         self.editor.set_tab_size(2)
         self.editor.set_insert_spaces_on_tabs(True)

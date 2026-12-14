@@ -245,7 +245,7 @@ class ImGuiCommandsTab:
             imgui.same_line()
             history = self.app.state.get_setting("command_history", []) or []
             if history:
-                if imgui.small_button(i18n.t("History ▾")):
+                if imgui.small_button(i18n.t("History ▾").replace("▾", "").strip()):
                     imgui.open_popup("##cmd_hist_popup")
                 if imgui.begin_popup("##cmd_hist_popup"):
                     for idx, item in enumerate(history[:20]):

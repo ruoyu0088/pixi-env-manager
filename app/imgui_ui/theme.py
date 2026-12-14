@@ -27,11 +27,12 @@ LIGHT_PALETTE: Dict[str, ImVec4] = {
     "panel_alt": _hex("#EEF2F8"),
     "border": _hex("#D5DCE6"),
     "text": _hex("#1B2430"),
-    "muted": _hex("#5B6675"),
+    "muted": _hex("#475569"),
     "accent": _hex("#2563EB"),
     "accent_hover": _hex("#1D4ED8"),
     "accent_active": _hex("#1E40AF"),
     "selected": _hex("#DBEAFE"),
+    "selected_active": _hex("#BFDBFE"),
     "success": _hex("#15803D"),
     "warning": _hex("#B45309"),
     "danger": _hex("#DC2626"),
@@ -55,6 +56,7 @@ DARK_PALETTE: Dict[str, ImVec4] = {
     "accent_hover": _hex("#2563EB"),
     "accent_active": _hex("#1D4ED8"),
     "selected": _hex("#233B66"),
+    "selected_active": _hex("#2E4D85"),
     "success": _hex("#4ADE80"),
     "warning": _hex("#FBBF24"),
     "danger": _hex("#F87171"),
@@ -121,10 +123,10 @@ class ImGuiTheme:
         set_col(imgui.Col_.menu_bar_bg, c["topbar"])
         set_col(imgui.Col_.header, c["selected"])
         set_col(imgui.Col_.header_hovered, c["selected"])
-        set_col(imgui.Col_.header_active, c["accent"])
+        set_col(imgui.Col_.header_active, c["selected_active"])
         set_col(imgui.Col_.button, c["panel_alt"])
         set_col(imgui.Col_.button_hovered, c["selected"])
-        set_col(imgui.Col_.button_active, c["accent"])
+        set_col(imgui.Col_.button_active, c["selected_active"])
         if self.name == "dark":
             tab_idle = _hex("#20232B")
             tab_hover = _hex("#2E3647")

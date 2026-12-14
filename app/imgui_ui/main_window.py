@@ -307,7 +307,8 @@ class ImGuiMainApp:
                     self.open_environment_dialog()
             imgui.same_line()
 
-            if imgui.button(i18n.t("Recent  ▾")):
+            recent_lbl = i18n.t("Recent  ▾").replace("▾", "").strip()
+            if imgui.button(f"{recent_lbl}##recent_btn"):
                 imgui.open_popup("##recent_popup")
             if imgui.begin_popup("##recent_popup"):
                 recent = self.state.recent(30)
@@ -343,7 +344,7 @@ class ImGuiMainApp:
             )
             env_combo_w = max(185.0, min(260.0, max_env_text_w + frame_h + pad_x + 12.0))
 
-            env_manage_lbl = i18n.t("Environments  ▾")
+            env_manage_lbl = i18n.t("Environments  ▾").replace("▾", "").strip()
             refresh_lbl = i18n.t("Refresh")
             sidebar_lbl = i18n.t("Sidebar")
             console_lbl = i18n.t("Console")
@@ -1616,6 +1617,11 @@ def main(initial_path: Optional[Path] = None) -> None:
     runner_params.imgui_window_params.show_menu_bar = False
     runner_params.imgui_window_params.show_status_bar = False
     runner_params.imgui_window_params.remember_theme = False
+    runner_params.imgui_window_params.tweaked_theme.theme = (
+        hello_imgui.ImGuiTheme_.imgui_colors_dark
+        if app.theme.name == "dark"
+        else hello_imgui.ImGuiTheme_.imgui_colors_light
+    )
 
     runner_params.fps_idling.enable_idling = True
     runner_params.fps_idling.fps_idle = 6.0
