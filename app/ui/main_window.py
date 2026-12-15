@@ -787,7 +787,7 @@ class MainWindow:
 
         def worker() -> WorkspaceData:
             return self.pixi.workspace(
-                workspace.manifest, preferred_env=target_hint
+                workspace.manifest, preferred_env=target_hint, force_refresh=True
             )
 
         def success(new_workspace: WorkspaceData) -> None:
@@ -948,8 +948,11 @@ class MainWindow:
         self.libraries_tab.set_loading("Reading packages for {}…".format(env_name))
         self.set_status("Reading packages for environment {}…".format(env_name))
 
+        env_info = workspace.get_env(env_name)
+        prefix = env_info.prefix if env_info else ""
+
         def worker():
-            return self.pixi.load_packages(workspace.manifest, env_name)
+            return self.pixi.load_packages(workspace.manifest, env_name, prefix=prefix)
 
         def success(packages: List[Package]) -> None:
             if (

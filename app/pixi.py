@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from . import workspace_config
 from .manifest import read_manifest_scopes
 from .models import EnvInfo, Package, TaskInfo, WorkspaceData, parse_packages, parse_tasks
+from .pixi_cache import PixiWorkspaceCache
 from .versions import compare_versions
 
 
@@ -179,10 +180,18 @@ def latest_conda_version(
 
 
 class PixiClient:
-    def __init__(self, executable: Optional[str] = None):
+    def __init__(
+        self,
+        executable: Optional[str] = None,
+        cache: Optional[PixiWorkspaceCache] = None,
+    ):
         self.executable = executable or find_pixi()
         self.extra_env: Dict[str, str] = {}
         self._help_cache: Dict[tuple, str] = {}
+        self._version_cache: Dict[tuple, str] = {}
+        self.cache: PixiWorkspaceCache = (
+            cache if cache is not None else PixiWorkspaceCache()
+        )
 
     @property
     def available(self) -> bool:
@@ -274,11 +283,22 @@ class PixiClient:
             ) from exc
 
     def version(self) -> str:
+        exe = str(self.executable or "")
+        try:
+            mtime = Path(exe).stat().st_mtime_ns if exe else 0
+        except OSError:
+            mtime = 0
+        key = (os.path.normcase(exe), mtime)
+        if key in self._version_cache:
+            return self._version_cache[key]
         try:
             output = self.capture(["--version"], timeout=30)
         except PixiError:
             return ""
-        return output.strip().splitlines()[0] if output.strip() else ""
+        ver = output.strip().splitlines()[0] if output.strip() else ""
+        if ver:
+            self._version_cache[key] = ver
+        return ver
 
     # ------------------------------------------------------------------
     # Workspace data
@@ -343,7 +363,43 @@ class PixiClient:
         manifest: Path,
         preferred_env: str = "",
         include_packages: bool = True,
+        force_refresh: bool = False,
     ) -> WorkspaceData:
+        manifest = Path(manifest)
+        exe = str(self.executable or "")
+
+        if not force_refresh:
+            cached_ws = self.cache.load_workspace_meta(manifest, exe)
+            if cached_ws is not None:
+                cached_ws.scopes = read_manifest_scopes(manifest)
+                cached_ws.no_links = workspace_config.no_links(manifest)
+                selected = preferred_env
+                if not selected or selected not in cached_ws.env_names:
+                    default_env = cached_ws.default_env()
+                    selected = default_env.name if default_env else "default"
+                if include_packages:
+                    targets = [selected]
+                    if selected != "default" and "default" in cached_ws.env_names:
+                        targets.append("default")
+                    for env_name in targets:
+                        env_info = cached_ws.get_env(env_name)
+                        prefix = env_info.prefix if env_info else ""
+                        cached_pkgs = self.cache.load_env_packages(
+                            manifest, env_name, prefix, exe
+                        )
+                        if cached_pkgs is not None:
+                            cached_ws.packages_by_env[env_name] = cached_pkgs
+                        else:
+                            try:
+                                pkgs = self.packages(manifest, env_name)
+                                cached_ws.packages_by_env[env_name] = pkgs
+                                self.cache.save_env_packages(
+                                    manifest, env_name, prefix, pkgs, exe
+                                )
+                            except PixiError as exc:
+                                cached_ws.package_errors[env_name] = str(exc)
+                return cached_ws
+
         info = self.info(manifest)
         project = info.get("project_info") or {}
         root = Path(project.get("manifest_path") or manifest).parent
@@ -417,6 +473,7 @@ class PixiClient:
             workspace.lock_state = self.lock_state(manifest)
         except PixiError:
             workspace.lock_state = "unknown"
+        self.cache.save_workspace(workspace, exe)
         return workspace
 
     def lock_state(self, manifest: Path) -> str:
@@ -446,8 +503,23 @@ class PixiClient:
             return "stale"
         return "unknown"
 
-    def load_packages(self, manifest: Path, environment: str) -> List[Package]:
-        return self.packages(manifest, environment)
+    def load_packages(
+        self,
+        manifest: Path,
+        environment: str,
+        prefix: str = "",
+        force_refresh: bool = False,
+    ) -> List[Package]:
+        manifest = Path(manifest)
+        exe = str(self.executable or "")
+        if not force_refresh and prefix:
+            cached = self.cache.load_env_packages(manifest, environment, prefix, exe)
+            if cached is not None:
+                return cached
+        pkgs = self.packages(manifest, environment)
+        if prefix:
+            self.cache.save_env_packages(manifest, environment, prefix, pkgs, exe)
+        return pkgs
 
     # ------------------------------------------------------------------
     # Latest versions

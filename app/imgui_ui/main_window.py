@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import queue
 import threading
@@ -108,6 +109,7 @@ class ImGuiMainApp:
         self._refresh_pixi_badge()
 
     def on_pre_new_frame(self) -> None:
+        self._poll_events()
         if self._pending_theme is not None:
             new_theme = self._pending_theme
             self._pending_theme = None
@@ -220,7 +222,6 @@ class ImGuiMainApp:
     # Main per-frame UI render
     # ------------------------------------------------------------------
     def render_gui(self) -> None:
-        self._poll_events()
         self._handle_shortcuts()
 
         vp = imgui.get_main_viewport()
@@ -700,7 +701,9 @@ class ImGuiMainApp:
         target_hint = preferred_env if preferred_env is not None else self.environment
 
         def worker():
-            return self.pixi.workspace(ws.manifest, preferred_env=target_hint)
+            return self.pixi.workspace(
+                ws.manifest, preferred_env=target_hint, force_refresh=True
+            )
 
         def success(new_ws_obj: object) -> None:
             if token != self._session:
@@ -785,8 +788,11 @@ class ImGuiMainApp:
         self.libraries_tab.set_loading(f"Reading packages for {env_name}…")
         self.set_status(f"Reading packages for environment {env_name}…")
 
+        env_info = ws.get_env(env_name)
+        prefix = env_info.prefix if env_info else ""
+
         def worker():
-            return self.pixi.load_packages(ws.manifest, env_name)
+            return self.pixi.load_packages(ws.manifest, env_name, prefix=prefix)
 
         def success(pkgs_obj: object) -> None:
             if self.workspace is not ws or env_name != self.environment:
@@ -1639,7 +1645,9 @@ def main(initial_path: Optional[Path] = None) -> None:
     )
 
     runner_params.fps_idling.enable_idling = True
-    runner_params.fps_idling.fps_idle = 6.0
+    runner_params.fps_idling.fps_idle = 8.0
+    runner_params.fps_idling.time_active_after_last_event = 0.5
+    runner_params.fps_idling.fps_max = 60.0
 
     runner_params.callbacks.load_additional_fonts = app.on_load_fonts
     runner_params.callbacks.setup_imgui_style = app.theme.apply
@@ -1648,4 +1656,4 @@ def main(initial_path: Optional[Path] = None) -> None:
     runner_params.callbacks.show_gui = app.render_gui
     runner_params.callbacks.before_exit = app.on_before_exit
 
-    immapp.run(runner_params)
+    asyncio.run(immapp.run_async(runner_params))
