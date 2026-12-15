@@ -303,14 +303,29 @@ class ImGuiLibrariesTab:
                     pkey = self._pkg_key(pkg)
                     is_sel = pkey == self.selected_key
 
+                    if pkg.latest_error:
+                        row_color = c["danger"]
+                    elif pkg.latest and pkg.version and compare_versions(pkg.latest, pkg.version) > 0:
+                        row_color = c["success"]
+                    elif pkg.compatible_to and not pkg.latest:
+                        row_color = c["warning"]
+                    elif pkg.kind.lower() == "pypi":
+                        row_color = c["accent"]
+                    else:
+                        row_color = None
+
                     imgui.table_next_row()
                     imgui.table_set_column_index(0)
                     label = f"{pkg.name}##pkg_{i}"
+                    if row_color is not None:
+                        imgui.push_style_color(imgui.Col_.text, row_color)
                     clicked, _ = imgui.selectable(
                         label,
                         is_sel,
                         imgui.SelectableFlags_.span_all_columns | imgui.SelectableFlags_.allow_double_click,
                     )
+                    if row_color is not None:
+                        imgui.pop_style_color()
                     if clicked:
                         self.selected_key = pkey
                     if imgui.begin_popup_context_item(f"##pkg_ctx_{i}"):
@@ -330,6 +345,9 @@ class ImGuiLibrariesTab:
                             self._show_full_details(pkg)
                         imgui.end_popup()
 
+                    if row_color is not None:
+                        imgui.push_style_color(imgui.Col_.text, row_color)
+
                     imgui.table_set_column_index(1)
                     if not pkg.installed:
                         imgui.text_colored(c["warning"], i18n.t("(not installed)"))
@@ -338,7 +356,7 @@ class ImGuiLibrariesTab:
 
                     imgui.table_set_column_index(2)
                     if pkg.compatible_to:
-                        imgui.text_colored(c["success"], pkg.compatible_to)
+                        imgui.text_colored(c["warning"], pkg.compatible_to)
                     else:
                         imgui.text_colored(c["muted"], "—")
 
@@ -349,12 +367,12 @@ class ImGuiLibrariesTab:
                         imgui.text_colored(c["danger"], i18n.t("Error"))
                     elif pkg.latest:
                         has_newer = pkg.version and compare_versions(pkg.latest, pkg.version) > 0
-                        imgui.text_colored(c["accent"] if has_newer else c["muted"], pkg.latest)
+                        imgui.text_colored(c["success"] if has_newer else c["muted"], pkg.latest)
                     else:
                         imgui.text_colored(c["muted"], "—")
 
                     imgui.table_set_column_index(4)
-                    imgui.text_unformatted("PyPI" if pkg.kind == "pypi" else "Conda")
+                    imgui.text_unformatted("PyPI" if pkg.kind.lower() == "pypi" else "Conda")
 
                     imgui.table_set_column_index(5)
                     imgui.text_unformatted(pkg.requested_spec or "—")
@@ -364,6 +382,9 @@ class ImGuiLibrariesTab:
 
                     imgui.table_set_column_index(7)
                     imgui.text_unformatted(truncate_text(pkg.source or "—", 36))
+
+                    if row_color is not None:
+                        imgui.pop_style_color()
             clipper.end()
             imgui.end_table()
 
