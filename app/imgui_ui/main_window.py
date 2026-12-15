@@ -18,6 +18,7 @@ from ..models import Package, TaskInfo, WorkspaceData, manifest_for_path
 from ..pixi import PixiClient, PixiError, find_pixi
 from ..state import AppState
 from ..util import shorten_path, split_user_args, truncate_text
+from ..window_icon import apply_win32_window_icon, set_windows_app_id
 from ..workspace_init import build_init_args
 from .commands_tab import ImGuiCommandsTab
 from .console_panel import ImGuiConsolePanel
@@ -106,6 +107,7 @@ class ImGuiMainApp:
     def on_post_init(self) -> None:
         self.theme.apply()
         self.editor_tab.apply_theme(self.theme.name)
+        apply_win32_window_icon("Pixi Environment Manager")
         self._refresh_pixi_badge()
 
     def on_pre_new_frame(self) -> None:
@@ -1624,6 +1626,7 @@ class ImGuiMainApp:
 
 
 def main(initial_path: Optional[Path] = None) -> None:
+    set_windows_app_id()
     app = ImGuiMainApp(initial_path=initial_path)
 
     runner_params = hello_imgui.RunnerParams()

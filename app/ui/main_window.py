@@ -19,6 +19,7 @@ from ..models import Package, TaskInfo, WorkspaceData, manifest_for_path
 from ..pixi import PixiClient, PixiError, find_pixi
 from ..state import AppState
 from ..util import shorten_path, split_user_args, truncate_text
+from ..window_icon import icon_ico_path, icon_png_path, set_windows_app_id
 from ..workspace_init import build_init_args, default_platform
 from .commands_tab import CommandsTab
 from .console_panel import ConsolePanel
@@ -83,6 +84,16 @@ class MainWindow:
         self._layout_save_after: Optional[str] = None
 
         self.root.title("Pixi Environment Manager")
+        try:
+            ico = icon_ico_path()
+            png = icon_png_path()
+            if os.name == "nt" and ico is not None:
+                self.root.iconbitmap(default=str(ico))
+            elif png is not None:
+                self._icon_photo = tk.PhotoImage(file=str(png))
+                self.root.iconphoto(True, self._icon_photo)
+        except Exception:
+            pass
         self.root.minsize(1040, 680)
         self._restore_geometry()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -1917,6 +1928,7 @@ class MainWindow:
 
 
 def main() -> None:
+    set_windows_app_id()
     enable_dpi_awareness()
     root = tk.Tk()
     initial: Optional[Path] = None
