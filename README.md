@@ -8,7 +8,7 @@
 
 # 中文
 
-一个跨前端的 Pixi 工作区管理 GUI：当 Python 环境中安装了 **`imgui-bundle`** 时，默认启动基于 **Dear ImGui** 的现代桌面界面（GPU 加速、支持自定义中英文等宽字体、主题与语言即时切换）；未安装 `imgui-bundle` 时，自动回退到基于 **Python 标准库 + Tkinter** 的零依赖界面，同时还提供可选的 Flask Web 界面。
+一个跨前端的 Pixi 工作区管理 GUI：当 Python 环境中安装了 **[`imgui-kit`](https://github.com/ruoyu0088/imgui-kit)** 与 **`imgui-bundle`** 时，默认启动基于 **Dear ImGui** 的现代桌面界面（GPU 加速、无边框一体化标题栏、12 套多语言全局主题、自定义中英文等宽字体与语言即时切换）；未安装时，自动回退到基于 **Python 标准库 + Tkinter** 的零依赖界面，同时还提供可选的 Flask Web 界面。
 
 ## 功能
 
@@ -57,8 +57,8 @@
   - 下方每个任务一个输出标签页，各自带停止、复制、清空、关闭按钮
   - 完成/失败/停止的标签页保留，手动关闭或“关闭已完成”
   - 会修改环境/清单的 pixi 命令同一时间只允许运行一个
-- **Dear ImGui 桌面界面（默认，需 `imgui-bundle`）**：
-  - 自动检测 `imgui-bundle`，存在时默认启动 ImGui 界面，未安装时自动回退到 Tkinter 界面；也支持 `--imgui` / `--tk` 手动指定。
+- **Dear ImGui 桌面界面（默认，需 [`imgui-kit`](https://github.com/ruoyu0088/imgui-kit) 与 `imgui-bundle`）**：
+  - 自动检测 `imgui-kit` 与 `imgui-bundle`，存在时默认启动 ImGui 界面，未安装时自动回退到 Tkinter 界面；也支持 `--imgui` / `--tk` 手动指定。
   - **字体设置界面（设置 → 字体）**：自动扫描系统已安装字体，支持关键词搜索、「仅等宽」筛选以及手动浏览 `.ttf` / `.ttc` / `.otf` 文件，可分别配置界面字体与等宽字体（编辑器 / 控制台 / 命令预览）及字号，内置实时中英文预览并支持免重启立即生效，同时自动合并 CJK 回退字形。
   - 主题（浅色/深色）与语言（中/英/日）均支持即时切换；大包列表与控制台日志采用虚拟化渲染，流畅不卡顿。
 - **主题**：浅色 / 深色切换。
@@ -86,7 +86,7 @@
 ### 命令行启动
 
 ```powershell
-# 默认启动（已安装 imgui-bundle 时启动 ImGui，否则自动回退到 Tkinter）
+# 默认启动（已安装 imgui-kit 与 imgui-bundle 时启动 ImGui，否则自动回退到 Tkinter）
 py -3 .\pixi_env_manager.py
 # 或者直接打开某个工作区
 py -3 .\pixi_env_manager.py C:\pixi_env\pixi.toml
@@ -96,10 +96,10 @@ start.bat --imgui
 start.bat --tk
 ```
 
-如需体验 ImGui 界面，在 Python 环境中安装 `imgui-bundle` 即可：
+如需体验 ImGui 界面，请在 Python 环境中安装共享桌面壳库 **[`imgui-kit`](https://github.com/ruoyu0088/imgui-kit)**（会自动安装 `imgui-bundle>=1.93`）：
 
 ```powershell
-pip install imgui-bundle
+pip install git+https://github.com/ruoyu0088/imgui-kit.git
 ```
 
 也可以使用任意 Python 3.9+：
@@ -352,7 +352,7 @@ pixi-env-manager/
 
 # English
 
-A Pixi workspace management GUI with dual desktop frontends: when **`imgui-bundle`** is installed, it launches the GPU-accelerated **Dear ImGui** desktop UI by default (with customizable UI/monospace CJK fonts and live theme/language switching); otherwise it automatically falls back to the zero-dependency **Python standard library + Tkinter** UI. An optional Flask Web UI is also included.
+A Pixi workspace management GUI with dual desktop frontends: when **[`imgui-kit`](https://github.com/ruoyu0088/imgui-kit)** and **`imgui-bundle`** are installed, it launches the GPU-accelerated **Dear ImGui** desktop UI by default (with borderless integrated titlebar, 12 localized global themes, customizable UI/monospace CJK fonts, and live theme/language switching); otherwise it automatically falls back to the zero-dependency **Python standard library + Tkinter** UI. An optional Flask Web UI is also included.
 
 ## Features
 
@@ -396,8 +396,8 @@ A Pixi workspace management GUI with dual desktop frontends: when **`imgui-bundl
   - Each job gets its own output tab with stop, copy, clear, and close buttons
   - Completed, failed, and stopped tabs remain until closed manually or via **Close finished**
   - Environment- or manifest-mutating pixi commands run one at a time
-- **Dear ImGui desktop UI (default when `imgui-bundle` is installed)**:
-  - Launches Dear ImGui automatically if `imgui-bundle` is available, and falls back to Tkinter otherwise (`--imgui` / `--tk` flags can force either frontend).
+- **Dear ImGui desktop UI (default when [`imgui-kit`](https://github.com/ruoyu0088/imgui-kit) and `imgui-bundle` are installed)**:
+  - Launches Dear ImGui automatically if `imgui-kit` and `imgui-bundle` are available, and falls back to Tkinter otherwise (`--imgui` / `--tk` flags can force either frontend).
   - **Font settings (Settings → Fonts)**: enumerates installed system fonts with search and monospace filtering, or lets you browse any `.ttf` / `.ttc` / `.otf` file. Configure UI font and monospace font (Editor / Console / Command preview) and sizes independently with live CJK/English preview, instant apply without restart, and automatic CJK fallback merging.
   - Instant light/dark theme and language switching, plus virtualized rendering for large package tables and console logs.
 - **Theme**: light / dark.
@@ -426,7 +426,7 @@ silent failures when the Windows Python Launcher points to a broken environment.
 ### Command line
 
 ```powershell
-# Default launch (ImGui if imgui-bundle is installed, otherwise Tkinter fallback)
+# Default launch (ImGui if imgui-kit and imgui-bundle are installed, otherwise Tkinter fallback)
 py -3 .\pixi_env_manager.py
 # Or open a workspace directly
 py -3 .\pixi_env_manager.py C:\pixi_env\pixi.toml
@@ -436,10 +436,10 @@ start.bat --imgui
 start.bat --tk
 ```
 
-To enable the ImGui frontend, install `imgui-bundle` in your Python environment:
+To enable the ImGui frontend, install **[`imgui-kit`](https://github.com/ruoyu0088/imgui-kit)** (which automatically installs `imgui-bundle>=1.93`):
 
 ```powershell
-pip install imgui-bundle
+pip install git+https://github.com/ruoyu0088/imgui-kit.git
 ```
 
 Any Python 3.9+ interpreter can also be used:
@@ -674,7 +674,7 @@ pixi-env-manager/
 
 # 日本語
 
-**Dear ImGui (`imgui-bundle`)** と **Python 標準ライブラリ + Tkinter** のデュアルフロントエンドを備えた Pixi ワークスペース管理 GUI です。`imgui-bundle` がインストールされている環境では既定で Dear ImGui 版が起動し（GPU 描画・カスタム等幅/CJK フォント設定・テーマ/言語の即時切替対応）、未インストール時は依存関係なしの Tkinter 版へ自動フォールバックします。任意の Flask Web UI も利用できます。
+**Dear ImGui ([`imgui-kit`](https://github.com/ruoyu0088/imgui-kit) + `imgui-bundle`)** と **Python 標準ライブラリ + Tkinter** のデュアルフロントエンドを備えた Pixi ワークスペース管理 GUI です。`imgui-kit` と `imgui-bundle` がインストールされている環境では既定で Dear ImGui 版が起動し（GPU 描画・統合タイトルバー・12 種の多言語テーマ・カスタム等幅/CJK フォント設定・テーマ/言語の即時切替対応）、未インストール時は依存関係なしの Tkinter 版へ自動フォールバックします。任意の Flask Web UI も利用できます。
 
 ## 機能
 
@@ -718,8 +718,8 @@ pixi-env-manager/
   - ジョブごとに独立した出力タブがあり、停止・コピー・クリア・閉じるボタンを備える
   - 完了/失敗/停止したタブは手動で閉じるまで、または「完了したタブを閉じる」で閉じるまで保持
   - 環境/マニフェストを変更する pixi コマンドは同時に 1 つだけ実行
-- **Dear ImGui デスクトップ UI（`imgui-bundle` 導入時は既定）**：
-  - `imgui-bundle` が利用可能なら ImGui UI を起動し、見つからない場合は自動的に Tkinter UI へフォールバックします（`--imgui` / `--tk` で明示指定可能）。
+- **Dear ImGui デスクトップ UI（[`imgui-kit`](https://github.com/ruoyu0088/imgui-kit) + `imgui-bundle` 導入時は既定）**：
+  - `imgui-kit` と `imgui-bundle` が利用可能なら ImGui UI を起動し、見つからない場合は自動的に Tkinter UI へフォールバックします（`--imgui` / `--tk` で明示指定可能）。
   - **フォント設定（設定 → フォント）**：システムにインストール済みのフォントを自動検出し、検索・等幅フィルターや `.ttf` / `.ttc` / `.otf` ファイル選択に対応。UI フォントと等幅フォント（エディター / コンソール / コマンド）およびサイズを個別に設定し、再起動なしで即座に適用できます。
   - テーマと言語の即時切替、仮想化レンダリングによる高速なパッケージ一覧・ログ表示に対応。
 - **テーマ**：ライト / ダーク。
@@ -748,7 +748,7 @@ Windows Python Launcher が壊れた環境を指している場合の無言の�
 ### コマンドラインから起動
 
 ```powershell
-# 既定起動（imgui-bundle があれば ImGui、なければ Tkinter へフォールバック）
+# 既定起動（imgui-kit と imgui-bundle があれば ImGui、なければ Tkinter へフォールバック）
 py -3 .\pixi_env_manager.py
 # またはワークスペースを直接開く
 py -3 .\pixi_env_manager.py C:\pixi_env\pixi.toml
@@ -758,10 +758,10 @@ start.bat --imgui
 start.bat --tk
 ```
 
-ImGui UI を利用するには `imgui-bundle` をインストールします：
+ImGui UI を利用するには **[`imgui-kit`](https://github.com/ruoyu0088/imgui-kit)** をインストールします（`imgui-bundle>=1.93` も自動でインストールされます）：
 
 ```powershell
-pip install imgui-bundle
+pip install git+https://github.com/ruoyu0088/imgui-kit.git
 ```
 
 任意の Python 3.9+ も使用できます：
