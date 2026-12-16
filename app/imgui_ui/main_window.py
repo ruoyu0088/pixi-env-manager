@@ -250,6 +250,9 @@ class ImGuiMainApp(DesktopApp):
     _TOPBAR_ICON_GAP = 6.0
     _TOPBAR_ICON_COUNT = 7
 
+    def get_ui_language(self) -> str:
+        return i18n.current_language()
+
     def get_topbar_title(self) -> str:
         """Display current workspace & environment in the visible titlebar.
 

@@ -863,10 +863,11 @@ class ModalManager:
                 imgui.table_next_row()
                 imgui.table_set_column_index(0)
                 imgui.text_unformatted(i18n.t("Theme"))
-                from imgui_kit import list_themes
+                from imgui_kit import list_themes, theme_display_name
                 all_themes = list_themes()
                 theme_keys = [t.name for t in all_themes]
-                theme_labels = [t.display_name for t in all_themes]
+                cur_lang = i18n.current_language()
+                theme_labels = [theme_display_name(t, cur_lang) for t in all_themes]
                 theme_idx = theme_keys.index(self._set_theme) if self._set_theme in theme_keys else 0
                 imgui.set_next_item_width(220)
                 changed, new_idx = imgui.combo("##set_theme", theme_idx, theme_labels)
