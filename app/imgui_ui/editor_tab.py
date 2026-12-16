@@ -48,8 +48,12 @@ class ImGuiEditorTab:
     def is_dirty(self) -> bool:
         return self._dirty
 
-    def apply_theme(self, theme_name: str) -> None:
-        if theme_name == "dark":
+    def apply_theme(self, theme_or_name) -> None:
+        is_dark = getattr(theme_or_name, "is_dark", None)
+        if is_dark is None:
+            from imgui_kit import get_theme
+            is_dark = get_theme(str(theme_or_name)).is_dark
+        if is_dark:
             self.editor.set_palette(cte.TextEditor.get_dark_palette())
         else:
             self.editor.set_palette(cte.TextEditor.get_light_palette())
@@ -273,12 +277,8 @@ class ImGuiEditorTab:
         if x1 <= x0:
             return
         dl = imgui.get_window_draw_list()
-        if self.app.theme.name == "dark":
-            fill = imgui.get_color_u32(imgui.ImVec4(0.38, 0.65, 0.98, 0.14))
-            edge = imgui.get_color_u32(imgui.ImVec4(0.38, 0.65, 0.98, 0.32))
-        else:
-            fill = imgui.get_color_u32(imgui.ImVec4(0.15, 0.39, 0.92, 0.09))
-            edge = imgui.get_color_u32(imgui.ImVec4(0.15, 0.39, 0.92, 0.24))
+        fill = imgui.get_color_u32(self.app.theme.editor_line_fill)
+        edge = imgui.get_color_u32(self.app.theme.editor_line_edge)
         dl.add_rect_filled(ImVec2(x0, y0), ImVec2(x1, y1), fill)
         dl.add_line(ImVec2(x0, y0), ImVec2(x1, y0), edge, 1.0)
         dl.add_line(ImVec2(x0, y1), ImVec2(x1, y1), edge, 1.0)

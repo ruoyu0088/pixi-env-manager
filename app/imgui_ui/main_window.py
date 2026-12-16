@@ -10,7 +10,14 @@ import traceback
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
-from imgui_bundle import ImVec2, hello_imgui, imgui, immapp
+from imgui_bundle import ImVec2, imgui
+
+from imgui_kit import (
+    DesktopApp,
+    ThemePalette,
+    active_tab_text,
+    default_settings_path,
+)
 
 from .. import i18n, workspace_config
 from ..jobs import JobManager, open_terminal
@@ -18,14 +25,11 @@ from ..models import Package, TaskInfo, WorkspaceData, manifest_for_path
 from ..pixi import PixiClient, PixiError, find_pixi
 from ..state import AppState
 from ..util import shorten_path, split_user_args, truncate_text
-from ..window_icon import apply_win32_window_icon, set_windows_app_id
 from ..workspace_init import build_init_args
 from .commands_tab import ImGuiCommandsTab
 from .console_panel import ImGuiConsolePanel
 from .dialogs import ModalManager
 from .editor_tab import ImGuiEditorTab
-from .file_dialogs import NativeFileDialogManager
-from .fonts import FontManager
 from .libraries_tab import ImGuiLibrariesTab
 from .overview_tab import ImGuiOverviewTab
 from .python_tab import ImGuiPythonTab
@@ -33,24 +37,41 @@ from .sidebar import ImGuiSidebar
 from .tasks_tab import ImGuiTasksTab
 from .theme import ImGuiTheme, copy_text, open_in_explorer, tooltip
 
+_ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
+ICON_PNG_PATH = str(_ASSETS_DIR / "icon.png")
+ICON_ICO_PATH = str(_ASSETS_DIR / "icon.ico")
 
-class ImGuiMainApp:
+
+class ImGuiMainApp(DesktopApp):
     def __init__(self, initial_path: Optional[Path] = None) -> None:
         self.initial_path = initial_path
         self.state = AppState()
         i18n.set_language(str(self.state.get_setting("language", "zh") or "zh"))
 
-        self.theme = ImGuiTheme(str(self.state.get_setting("theme", "light") or "light"))
-        self.fonts = FontManager(
-            ui_font_path=str(self.state.get_setting("imgui_ui_font", "") or ""),
-            ui_font_size=float(self.state.get_setting("imgui_ui_font_size", 16) or 16),
-            mono_font_path=str(self.state.get_setting("imgui_mono_font", "") or ""),
-            mono_font_size=float(self.state.get_setting("imgui_mono_font_size", 15) or 15),
+        saved_theme = str(self.state.get_setting("theme", "light") or "light")
+        super().__init__(
+            app_id="PixiEnvManager.Desktop",
+            title="Pixi Environment Manager",
+            size=(1280, 820),
+            min_size=(860, 580),
+            icon_path=ICON_PNG_PATH,
+            ico_path=ICON_ICO_PATH,
+            default_theme=saved_theme,
+            settings_path=default_settings_path("PixiEnvManager", "imgui_ui_settings.json"),
         )
+        # Keep theme synced with AppState (shared with Tk/Web) and wrapped in ImGuiTheme proxy
+        self.theme = ImGuiTheme(self.theme)
+        ui_f = str(self.state.get_setting("imgui_ui_font", "") or "")
+        ui_sz = float(self.state.get_setting("imgui_ui_font_size", 16) or 16)
+        mono_f = str(self.state.get_setting("imgui_mono_font", "") or "")
+        mono_sz = float(self.state.get_setting("imgui_mono_font_size", 15) or 15)
+        if ui_f or mono_f or ui_sz != 16.0 or mono_sz != 15.0:
+            self.fonts.request_update(ui_f, ui_sz, mono_f, mono_sz)
+
         self.pixi = PixiClient(str(self.state.get_setting("pixi_path", "") or ""))
         self.job_manager = JobManager()
         self.ui_queue: "queue.Queue[Callable[[], None]]" = queue.Queue()
-        self.file_dialogs = NativeFileDialogManager()
+        self.file_dialogs = self.dialogs
         self.modals = ModalManager(self)
 
         self.workspace: Optional[WorkspaceData] = None
@@ -89,7 +110,6 @@ class ImGuiMainApp:
         # Tab selection request ("overview" | "packages" | "tasks" | "python" | "commands" | "editor")
         self._select_tab: Optional[str] = None
         self._active_tab_key: str = "overview"
-        self._pending_theme: Optional[str] = None
 
     def _read_int_setting(self, key: str, default: int, lo: int, hi: int) -> int:
         try:
@@ -99,51 +119,60 @@ class ImGuiMainApp:
         return max(lo, min(hi, val))
 
     # ------------------------------------------------------------------
-    # Lifecycle callbacks for hello_imgui
+    # Lifecycle callbacks for DesktopApp
     # ------------------------------------------------------------------
-    def on_load_fonts(self) -> None:
-        self.fonts.load_initial_fonts()
-
     def on_post_init(self) -> None:
-        self.theme.apply()
-        self.editor_tab.apply_theme(self.theme.name)
-        apply_win32_window_icon("Pixi Environment Manager")
-        self._refresh_pixi_badge()
+        if not isinstance(self.theme, ImGuiTheme):
+            self.theme = ImGuiTheme(self.theme)
+        self.editor_tab.apply_theme(self.theme)
+        if not self._hidden:
+            self._refresh_pixi_badge()
+
+    def on_theme_changed(self, theme: ThemePalette) -> None:
+        self.theme = ImGuiTheme(theme)
+        self.editor_tab.apply_theme(theme)
+        if not self._hidden:
+            try:
+                self.state.update_settings({"theme": theme.name})
+            except Exception:
+                pass
+
+    def on_fonts_reloaded(self) -> None:
+        if not self._hidden:
+            try:
+                self.state.update_settings(
+                    {
+                        "imgui_ui_font": self.fonts.ui_path,
+                        "imgui_ui_font_size": int(round(self.fonts.ui_size)),
+                        "imgui_mono_font": self.fonts.mono_path,
+                        "imgui_mono_font_size": int(round(self.fonts.mono_size)),
+                    }
+                )
+            except Exception:
+                pass
+
+    def is_busy(self) -> bool:
+        return self.job_manager.busy or self._loading
 
     def on_pre_new_frame(self) -> None:
         self._poll_events()
-        if self._pending_theme is not None:
-            new_theme = self._pending_theme
-            self._pending_theme = None
-            self.theme.apply(new_theme)
-            self.editor_tab.apply_theme(new_theme)
-            try:
-                rp = hello_imgui.get_runner_params()
-                rp.imgui_window_params.tweaked_theme.theme = (
-                    hello_imgui.ImGuiTheme_.imgui_colors_dark
-                    if self.theme.name == "dark"
-                    else hello_imgui.ImGuiTheme_.imgui_colors_light
-                )
-                rp.imgui_window_params.background_color = self.theme.colors["bg"]
-            except Exception:
-                pass
-        self.fonts.apply_pending_updates()
 
     def on_before_exit(self) -> None:
         if self.job_manager.busy:
             self.job_manager.cancel_all()
-        try:
-            self.state.update_settings(
-                {
-                    "console_max_lines": self.console.max_lines,
-                    "layout_sidebar_width": int(self._sidebar_width),
-                    "layout_console_height": int(self._console_height),
-                    "layout_sidebar_collapsed": self._sidebar_collapsed,
-                    "layout_console_collapsed": self._console_collapsed,
-                }
-            )
-        except Exception:
-            pass
+        if not self._hidden:
+            try:
+                self.state.update_settings(
+                    {
+                        "console_max_lines": self.console.max_lines,
+                        "layout_sidebar_width": int(self._sidebar_width),
+                        "layout_console_height": int(self._console_height),
+                        "layout_sidebar_collapsed": self._sidebar_collapsed,
+                        "layout_console_collapsed": self._console_collapsed,
+                    }
+                )
+            except Exception:
+                pass
 
     # ------------------------------------------------------------------
     # Async & event polling
@@ -184,24 +213,14 @@ class ImGuiMainApp:
                 break
             self._handle_job_event(event)
 
-        # Poll native OS file/folder dialogs
-        self.file_dialogs.poll()
-
-        # Manage idle FPS: stay responsive while jobs/loading/file dialogs are active
-        try:
-            rp = hello_imgui.get_runner_params()
-            busy = self.job_manager.busy or self._loading or self.file_dialogs.active
-            rp.fps_idling.enable_idling = not busy
-        except Exception:
-            pass
-
         # Kick off initial workspace open once on first frame
         if not self._startup_done:
             self._startup_done = True
-            if self.initial_path:
-                self.open_environment(self.initial_path)
-            else:
-                self._auto_open_recent()
+            if not self._hidden:
+                if self.initial_path:
+                    self.open_environment(self.initial_path)
+                else:
+                    self._auto_open_recent()
 
     def _refresh_pixi_badge(self) -> None:
         path = find_pixi(str(self.state.get_setting("pixi_path", "") or ""))
@@ -223,39 +242,21 @@ class ImGuiMainApp:
     # ------------------------------------------------------------------
     # Main per-frame UI render
     # ------------------------------------------------------------------
-    def render_gui(self) -> None:
+    def render_body(self) -> None:
         self._handle_shortcuts()
-
-        vp = imgui.get_main_viewport()
-        imgui.set_next_window_pos(vp.pos)
-        imgui.set_next_window_size(vp.size)
-        root_flags = (
-            imgui.WindowFlags_.no_title_bar
-            | imgui.WindowFlags_.no_resize
-            | imgui.WindowFlags_.no_move
-            | imgui.WindowFlags_.no_collapse
-            | imgui.WindowFlags_.no_bring_to_front_on_focus
-            | imgui.WindowFlags_.no_nav_focus
-            | imgui.WindowFlags_.no_scrollbar
-            | imgui.WindowFlags_.no_scroll_with_mouse
-        )
-        imgui.push_style_var(imgui.StyleVar_.window_rounding, 0.0)
-        imgui.push_style_var(imgui.StyleVar_.window_border_size, 0.0)
-        imgui.begin("##PixiEnvManagerRoot", None, root_flags)
-        imgui.pop_style_var(2)
 
         style = imgui.get_style()
         no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
         avail = imgui.get_content_region_avail()
         frame_h = imgui.get_frame_height()
-        topbar_h = frame_h + style.window_padding.y * 2.0 + 2.0
-        statusbar_h = imgui.get_text_line_height() + style.window_padding.y * 2.0 + 2.0
+        topbar_h = frame_h + style.window_padding.y * 1.6 + 2.0
+        statusbar_h = imgui.get_text_line_height() + style.window_padding.y * 1.6 + 2.0
         splitter_h = 6.0
         spacing_y = style.item_spacing.y
 
-        self._render_topbar(topbar_h)
+        self._render_action_bar(topbar_h)
 
-        # Account for vertical spacing between topbar, top_area, optional splitter+console, statusbar
+        # Account for vertical spacing between action bar, top_area, optional splitter+console, statusbar
         if self._console_collapsed:
             body_total_h = max(160.0, avail.y - topbar_h - statusbar_h - spacing_y * 2.0)
             top_h = body_total_h
@@ -300,8 +301,9 @@ class ImGuiMainApp:
             self.console.render(console_h)
 
         self._render_statusbar(statusbar_h)
+
+    def render_modals(self) -> None:
         self.modals.render()
-        imgui.end()
 
     def _handle_shortcuts(self) -> None:
         io = imgui.get_io()
@@ -316,11 +318,11 @@ class ImGuiMainApp:
         elif io.key_ctrl and imgui.is_key_pressed(imgui.Key.j, False):
             self._console_collapsed = not self._console_collapsed
 
-    def _render_topbar(self, height: float) -> None:
+    def _render_action_bar(self, height: float) -> None:
         c = self.theme.colors
         no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
         imgui.push_style_color(imgui.Col_.child_bg, c["topbar"])
-        if imgui.begin_child("##topbar", ImVec2(0, height), imgui.ChildFlags_.borders, no_scroll):
+        if imgui.begin_child("##action_bar", ImVec2(0, height), imgui.ChildFlags_.borders, no_scroll):
             with self.theme.accent_button():
                 if imgui.button(i18n.t("Open Environment")):
                     self.open_environment_dialog()
@@ -486,11 +488,8 @@ class ImGuiMainApp:
                     flags |= imgui.TabItemFlags_.set_selected
                     self._select_tab = None
                 is_active = key == self._active_tab_key
-                if is_active:
-                    imgui.push_style_color(imgui.Col_.text, imgui.ImVec4(1.0, 1.0, 1.0, 1.0))
-                opened, _ = imgui.begin_tab_item(f"{label}###tab_{key}", None, flags)
-                if is_active:
-                    imgui.pop_style_color()
+                with active_tab_text(self.theme, is_active):
+                    opened, _ = imgui.begin_tab_item(f"{label}###tab_{key}", None, flags)
                 if opened:
                     self._active_tab_key = key
                     render_fn()
@@ -1570,7 +1569,7 @@ class ImGuiMainApp:
         self._refresh_pixi_badge()
 
         i18n.set_language(language)
-        self._pending_theme = theme
+        self.request_theme(theme)
         self.console.set_max_lines(console_max_lines)
         self.fonts.request_update(
             ui_font,
@@ -1625,38 +1624,14 @@ class ImGuiMainApp:
         self.set_status(message, danger=True)
 
 
-def main(initial_path: Optional[Path] = None) -> None:
-    set_windows_app_id()
+def main(
+    initial_path: Optional[Path] = None,
+    *,
+    hidden: bool = False,
+    smoke_frames: int = 0,
+    force_theme: Optional[str] = None,
+) -> None:
     app = ImGuiMainApp(initial_path=initial_path)
-
-    runner_params = hello_imgui.RunnerParams()
-    runner_params.app_window_params.window_title = "Pixi Environment Manager"
-    runner_params.app_window_params.window_geometry.size = (1280, 820)
-    runner_params.app_window_params.restore_previous_geometry = True
-    runner_params.ini_folder_type = hello_imgui.IniFolderType.app_user_config_folder
-
-    runner_params.imgui_window_params.default_imgui_window_type = (
-        hello_imgui.DefaultImGuiWindowType.no_default_window
-    )
-    runner_params.imgui_window_params.show_menu_bar = False
-    runner_params.imgui_window_params.show_status_bar = False
-    runner_params.imgui_window_params.remember_theme = False
-    runner_params.imgui_window_params.tweaked_theme.theme = (
-        hello_imgui.ImGuiTheme_.imgui_colors_dark
-        if app.theme.name == "dark"
-        else hello_imgui.ImGuiTheme_.imgui_colors_light
-    )
-
-    runner_params.fps_idling.enable_idling = True
-    runner_params.fps_idling.fps_idle = 8.0
-    runner_params.fps_idling.time_active_after_last_event = 0.5
-    runner_params.fps_idling.fps_max = 60.0
-
-    runner_params.callbacks.load_additional_fonts = app.on_load_fonts
-    runner_params.callbacks.setup_imgui_style = app.theme.apply
-    runner_params.callbacks.post_init = app.on_post_init
-    runner_params.callbacks.pre_new_frame = app.on_pre_new_frame
-    runner_params.callbacks.show_gui = app.render_gui
-    runner_params.callbacks.before_exit = app.on_before_exit
-
-    asyncio.run(immapp.run_async(runner_params))
+    if force_theme:
+        app.request_theme(force_theme)
+    app.run(hidden=hidden, smoke_frames=smoke_frames, force_theme=force_theme)

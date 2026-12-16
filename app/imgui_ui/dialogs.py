@@ -797,7 +797,7 @@ class ModalManager:
             ):
                 is_active = self._settings_active_tab == tab_key
                 if is_active:
-                    imgui.push_style_color(imgui.Col_.text, imgui.ImVec4(1.0, 1.0, 1.0, 1.0))
+                    imgui.push_style_color(imgui.Col_.text, self.app.theme.text_on_accent)
                 opened_tab, _ = imgui.begin_tab_item(f"{tab_lbl}###set_tab_{tab_key}")
                 if is_active:
                     imgui.pop_style_color()
@@ -863,12 +863,15 @@ class ModalManager:
                 imgui.table_next_row()
                 imgui.table_set_column_index(0)
                 imgui.text_unformatted(i18n.t("Theme"))
-                theme_labels = [i18n.t("Light"), i18n.t("Dark")]
-                theme_idx = 1 if self._set_theme == "dark" else 0
-                imgui.set_next_item_width(180)
+                from imgui_kit import list_themes
+                all_themes = list_themes()
+                theme_keys = [t.name for t in all_themes]
+                theme_labels = [t.display_name for t in all_themes]
+                theme_idx = theme_keys.index(self._set_theme) if self._set_theme in theme_keys else 0
+                imgui.set_next_item_width(220)
                 changed, new_idx = imgui.combo("##set_theme", theme_idx, theme_labels)
-                if changed:
-                    self._set_theme = "dark" if new_idx == 1 else "light"
+                if changed and 0 <= new_idx < len(theme_keys):
+                    self._set_theme = theme_keys[new_idx]
 
                 imgui.table_set_column_index(1)
                 imgui.text_unformatted(i18n.t("Console max lines"))
