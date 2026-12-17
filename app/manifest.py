@@ -115,7 +115,7 @@ def _dependencies(table: dict) -> Dict[str, DependencySpec]:
             if isinstance(spec, dict) and spec.get("path"):
                 local_path = str(spec.get("path") or "").strip()
                 editable = bool(spec.get("editable"))
-                spec_text = f"editable: {local_path}" if editable else f"path: {local_path}"
+                spec_text = "editable" if editable else "path"
             result[normalize_package_name(name)] = DependencySpec(
                 name=name,
                 spec=spec_text,

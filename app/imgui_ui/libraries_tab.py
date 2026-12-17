@@ -94,8 +94,7 @@ class ImGuiLibrariesTab:
                 pkg.is_editable = spec.editable
                 pkg.local_managed = True
                 pkg.is_explicit = True
-                if not pkg.requested_spec:
-                    pkg.requested_spec = spec.spec
+                pkg.requested_spec = "editable" if spec.editable else "path"
 
             if norm in site_locals:
                 sl = site_locals[norm]
@@ -139,7 +138,7 @@ class ImGuiLibrariesTab:
                     kind="pypi",
                     source=str(sl.get("local_path") or ""),
                     is_explicit=True,
-                    requested_spec="unmanaged editable",
+                    requested_spec="unmanaged",
                     scope="local",
                     installed=True,
                     local_path=str(sl.get("local_path") or ""),
