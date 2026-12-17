@@ -7,6 +7,7 @@ from typing import Dict
 from imgui_bundle import ImVec4
 
 from imgui_kit import (
+    ThemeConfig,
     ThemePalette,
     accent_button,
     copy_text,
@@ -14,6 +15,15 @@ from imgui_kit import (
     get_theme,
     open_in_explorer,
     tooltip,
+)
+
+# App-pinned compact spacing applied across all themes
+APP_THEME_CONFIG = ThemeConfig(
+    window_padding=(8.0, 6.0),
+    frame_padding=(7.0, 3.5),
+    item_spacing=(5.0, 4.0),
+    item_inner_spacing=(4.0, 3.0),
+    cell_padding=(5.0, 3.0),
 )
 
 
@@ -64,10 +74,10 @@ class ImGuiTheme:
     def __getattr__(self, item: str):
         return getattr(self._palette, item)
 
-    def apply(self, name: str | None = None) -> None:
+    def apply(self, name: str | None = None, config: ThemeConfig | None = None) -> None:
         if name is not None:
             self.sync(get_theme(name, default=self._palette.name))
-        self._palette.apply()
+        self._palette.apply(config)
 
     def accent_button(self):
         return accent_button(self._palette)
@@ -76,4 +86,4 @@ class ImGuiTheme:
         return danger_button(self._palette)
 
 
-__all__ = ["ImGuiTheme", "copy_text", "open_in_explorer", "tooltip"]
+__all__ = ["APP_THEME_CONFIG", "ImGuiTheme", "copy_text", "open_in_explorer", "tooltip"]

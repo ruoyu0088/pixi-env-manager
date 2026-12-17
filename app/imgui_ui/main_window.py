@@ -38,7 +38,7 @@ from .overview_tab import ImGuiOverviewTab
 from .python_tab import ImGuiPythonTab
 from .sidebar import ImGuiSidebar
 from .tasks_tab import ImGuiTasksTab
-from .theme import ImGuiTheme, copy_text, open_in_explorer, tooltip
+from .theme import APP_THEME_CONFIG, ImGuiTheme, copy_text, open_in_explorer, tooltip
 
 _ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
 ICON_PNG_PATH = str(_ASSETS_DIR / "icon.png")
@@ -61,6 +61,7 @@ class ImGuiMainApp(DesktopApp):
             icon_path=ICON_PNG_PATH,
             ico_path=ICON_ICO_PATH,
             default_theme=saved_theme,
+            theme_config=APP_THEME_CONFIG,
             settings_path=default_settings_path("PixiEnvManager", "imgui_ui_settings.json"),
         )
         # Keep theme synced with AppState (shared with Tk/Web) and wrapped in ImGuiTheme proxy
