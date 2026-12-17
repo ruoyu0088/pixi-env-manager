@@ -33,6 +33,8 @@ class DependencySpec:
     name: str
     spec: str = ""
     kind: str = "conda"
+    local_path: str = ""
+    editable: bool = False
 
 
 @dataclass
@@ -52,6 +54,36 @@ class ManifestScopes:
             if normalized in dependencies:
                 return "env:" + environment
         return "transitive"
+
+    def local_spec_for(self, package_name: str) -> Optional[Tuple[str, DependencySpec]]:
+        normalized = normalize_package_name(package_name)
+        base_spec = self.base.get(normalized)
+        if base_spec and base_spec.local_path:
+            return ("base", base_spec)
+        for feature, dependencies in self.features.items():
+            feat_spec = dependencies.get(normalized)
+            if feat_spec and feat_spec.local_path:
+                return ("feature:" + feature, feat_spec)
+        for environment, dependencies in self.environments.items():
+            env_spec = dependencies.get(normalized)
+            if env_spec and env_spec.local_path:
+                return ("env:" + environment, env_spec)
+        return None
+
+    def all_local_specs(self) -> List[Tuple[str, DependencySpec]]:
+        items: List[Tuple[str, DependencySpec]] = []
+        for spec in self.base.values():
+            if spec.local_path:
+                items.append(("base", spec))
+        for feature, dependencies in self.features.items():
+            for spec in dependencies.values():
+                if spec.local_path:
+                    items.append(("feature:" + feature, spec))
+        for environment, dependencies in self.environments.items():
+            for spec in dependencies.values():
+                if spec.local_path:
+                    items.append(("env:" + environment, spec))
+        return items
 
     def base_packages(self) -> List[DependencySpec]:
         return list(self.base.values())
@@ -77,10 +109,19 @@ def _dependencies(table: dict) -> Dict[str, DependencySpec]:
         for name, spec in value.items():
             if not isinstance(name, str):
                 continue
+            local_path = ""
+            editable = False
+            spec_text = str(spec)
+            if isinstance(spec, dict) and spec.get("path"):
+                local_path = str(spec.get("path") or "").strip()
+                editable = bool(spec.get("editable"))
+                spec_text = f"editable: {local_path}" if editable else f"path: {local_path}"
             result[normalize_package_name(name)] = DependencySpec(
                 name=name,
-                spec=str(spec),
+                spec=spec_text,
                 kind=kind,
+                local_path=local_path,
+                editable=editable,
             )
     return result
 

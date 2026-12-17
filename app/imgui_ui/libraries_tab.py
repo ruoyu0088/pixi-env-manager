@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 from functools import cmp_to_key
+from pathlib import Path
 from typing import Dict, List, Optional
 
 from imgui_bundle import ImVec2, imgui
 
 from .. import i18n
+from ..local_packages import resolve_manifest_local_path, scan_site_packages_local
 from ..manifest import normalize_package_name
 from ..models import Package, WorkspaceData
-from ..util import format_size, truncate_text
+from ..util import format_size, shorten_path, truncate_text
 from ..versions import compare_versions
 from .theme import copy_text
 
@@ -56,14 +58,94 @@ class ImGuiLibrariesTab:
             self.packages = []
         elif base_mode:
             self.packages = self._base_packages(workspace)
+            self._enrich_local_packages(workspace, "default")
         else:
             self.packages = list(workspace.packages_for_env(env_name))
             for pkg in self.packages:
                 pkg.scope = workspace.scopes.scope_for(pkg.name)
+            self._enrich_local_packages(workspace, env_name)
         self._by_key = {self._pkg_key(p): p for p in self.packages}
         if self.selected_key not in self._by_key:
             self.selected_key = self._pkg_key(self.packages[0]) if self.packages else None
         self._cache_dirty = True
+
+    def _enrich_local_packages(self, workspace: WorkspaceData, env_name: str) -> None:
+        """Annotate packages with local/editable paths from manifest and site-packages."""
+        env_info = workspace.get_env(env_name)
+        prefix = env_info.prefix if env_info else ""
+        site_locals = scan_site_packages_local(prefix)
+        by_norm: Dict[str, Package] = {}
+
+        for pkg in self.packages:
+            norm = normalize_package_name(pkg.name)
+            by_norm[norm] = pkg
+            # Reset local fields before annotating
+            pkg.local_path = ""
+            pkg.is_editable = False
+            pkg.local_managed = False
+
+            manifest_local = workspace.scopes.local_spec_for(pkg.name)
+            if manifest_local is not None:
+                scope, spec = manifest_local
+                pkg.scope = scope
+                pkg.local_path = resolve_manifest_local_path(workspace.manifest, spec.local_path)
+                pkg.is_editable = spec.editable
+                pkg.local_managed = True
+                pkg.is_explicit = True
+                if not pkg.requested_spec:
+                    pkg.requested_spec = spec.spec
+
+            if norm in site_locals:
+                sl = site_locals[norm]
+                if not pkg.local_path:
+                    pkg.local_path = str(sl.get("local_path") or "")
+                if sl.get("editable"):
+                    pkg.is_editable = True
+                pkg.is_explicit = True
+
+        # Include manifest-declared local packages not yet in pixi list
+        for scope, spec in workspace.scopes.all_local_specs():
+            norm = normalize_package_name(spec.name)
+            if norm in by_norm:
+                continue
+            resolved = resolve_manifest_local_path(workspace.manifest, spec.local_path)
+            sl = site_locals.get(norm)
+            pkg = Package(
+                name=spec.name,
+                version=str(sl.get("version") or "—") if sl else "—",
+                kind=spec.kind,
+                source=resolved,
+                is_explicit=True,
+                requested_spec=spec.spec,
+                scope=scope,
+                installed=sl is not None,
+                local_path=resolved,
+                is_editable=spec.editable,
+                local_managed=True,
+            )
+            self.packages.append(pkg)
+            by_norm[norm] = pkg
+
+        # Include unmanaged editable/local installs detected in site-packages (e.g. legacy pip -e)
+        if not self.base_mode:
+            for norm, sl in site_locals.items():
+                if norm in by_norm:
+                    continue
+                pkg = Package(
+                    name=str(sl.get("name") or norm),
+                    version=str(sl.get("version") or ""),
+                    kind="pypi",
+                    source=str(sl.get("local_path") or ""),
+                    is_explicit=True,
+                    requested_spec="unmanaged editable",
+                    scope="local",
+                    installed=True,
+                    local_path=str(sl.get("local_path") or ""),
+                    is_editable=bool(sl.get("editable")),
+                    local_managed=False,
+                )
+                self.packages.append(pkg)
+                by_norm[norm] = pkg
 
     def _base_packages(self, workspace: WorkspaceData) -> List[Package]:
         installed = {
@@ -106,7 +188,10 @@ class ImGuiLibrariesTab:
         q = self.search_text.strip().lower()
         items: List[Package] = []
         for pkg in self.packages:
-            if not self.base_mode and self.filter_scope == "user" and not pkg.is_explicit:
+            if self.filter_scope == "local":
+                if not pkg.is_local:
+                    continue
+            elif not self.base_mode and self.filter_scope == "user" and not pkg.is_explicit:
                 continue
             if self.kind_filter == 1 and pkg.kind != "conda":
                 continue
@@ -114,7 +199,15 @@ class ImGuiLibrariesTab:
                 continue
             if q:
                 hay = " ".join(
-                    (pkg.name, pkg.version, pkg.kind, pkg.source, pkg.requested_spec, pkg.build)
+                    (
+                        pkg.name,
+                        pkg.version,
+                        pkg.kind,
+                        pkg.source,
+                        pkg.requested_spec,
+                        pkg.build,
+                        pkg.local_path,
+                    )
                 ).lower()
                 if q not in hay:
                     continue
@@ -198,6 +291,7 @@ class ImGuiLibrariesTab:
         imgui.separator()
 
         # Toolbar row 1: filter scope, search, type
+        local_count = sum(1 for p in self.packages if p.is_local)
         if not self.base_mode:
             if imgui.radio_button(i18n.t("User-installed"), self.filter_scope == "user"):
                 self.filter_scope = "user"
@@ -207,8 +301,13 @@ class ImGuiLibrariesTab:
                 self.filter_scope = "all"
                 self._cache_dirty = True
             imgui.same_line()
+        local_radio_lbl = f"{i18n.t('Local')} ({local_count})##filter_local"
+        if imgui.radio_button(local_radio_lbl, self.filter_scope == "local"):
+            self.filter_scope = "local"
+            self._cache_dirty = True
+        imgui.same_line()
 
-        imgui.set_next_item_width(210)
+        imgui.set_next_item_width(190)
         changed, self.search_text = imgui.input_text_with_hint(
             "##pkg_search", i18n.t("Search"), self.search_text
         )
@@ -216,25 +315,31 @@ class ImGuiLibrariesTab:
             self._cache_dirty = True
 
         imgui.same_line()
-        imgui.set_next_item_width(95)
+        imgui.set_next_item_width(90)
         kind_labels = [i18n.t("All"), "Conda", "PyPI"]
         changed, self.kind_filter = imgui.combo("##pkg_kind", self.kind_filter, kind_labels)
         if changed:
             self._cache_dirty = True
+
+        imgui.same_line()
+        imgui.begin_disabled(ws is None)
+        if imgui.button(i18n.t("Install Local…")):
+            self.app.open_install_local_package()
+        imgui.end_disabled()
 
         if self._cache_dirty:
             self._rebuild_filtered()
         visible = self._filtered_cache
         selected = self._selected_package()
 
-        # Toolbar row 2: update actions
+        # Toolbar row 2: update & local actions
         imgui.begin_disabled(ws is None or self.checking_compat)
         if imgui.button(i18n.t("Check Compatible Updates")):
             self.app.check_compatible_updates()
         imgui.end_disabled()
 
         imgui.same_line()
-        imgui.begin_disabled(selected is None or ws is None)
+        imgui.begin_disabled(selected is None or ws is None or selected.is_local)
         if imgui.button(i18n.t("Check Selected Latest")) and selected:
             self._query_packages([selected])
         imgui.same_line()
@@ -249,8 +354,22 @@ class ImGuiLibrariesTab:
         imgui.same_line()
         imgui.begin_disabled(ws is None or not visible)
         if imgui.button(i18n.t("Check Visible Latest")):
-            self._query_packages(visible[:40])
+            self._query_packages([p for p in visible[:40] if not p.is_local])
         imgui.end_disabled()
+
+        if selected is not None and selected.is_local and ws is not None:
+            imgui.same_line()
+            if selected.local_managed:
+                with self.app.theme.danger_button():
+                    if imgui.button(i18n.t("Remove Local")):
+                        self.app.remove_local_package(selected)
+            else:
+                with self.app.theme.accent_button():
+                    if imgui.button(i18n.t("Add to Pixi…")):
+                        self.app.open_install_local_package(
+                            initial_path=selected.local_path,
+                            initial_name=selected.name,
+                        )
 
         imgui.same_line()
         imgui.text_colored(
@@ -309,6 +428,8 @@ class ImGuiLibrariesTab:
                         row_color = c["success"]
                     elif pkg.compatible_to and not pkg.latest:
                         row_color = c["warning"]
+                    elif pkg.is_local:
+                        row_color = c["local"]
                     elif pkg.kind.lower() == "pypi":
                         row_color = c["accent"]
                     else:
@@ -330,13 +451,29 @@ class ImGuiLibrariesTab:
                         self.selected_key = pkey
                     if imgui.begin_popup_context_item(f"##pkg_ctx_{i}"):
                         self.selected_key = pkey
-                        if imgui.menu_item_simple(i18n.t("Check Selected Latest")):
-                            self._query_packages([pkg])
-                        if imgui.menu_item_simple(i18n.t("Update to compatible")):
-                            self.app.update_package(pkg, upgrade=False)
-                        if imgui.menu_item_simple(i18n.t("Upgrade to Latest")):
-                            self.app.update_package(pkg, upgrade=True)
-                        imgui.separator()
+                        if pkg.is_local:
+                            if pkg.local_path and imgui.menu_item_simple(i18n.t("Open Source Folder")):
+                                self.app.open_path(pkg.local_path)
+                            if pkg.local_path and imgui.menu_item_simple(i18n.t("Copy Local Path")):
+                                copy_text(pkg.local_path)
+                            if pkg.local_managed:
+                                if imgui.menu_item_simple(i18n.t("Remove Local Package")):
+                                    self.app.remove_local_package(pkg)
+                            else:
+                                if imgui.menu_item_simple(i18n.t("Add to Pixi…")):
+                                    self.app.open_install_local_package(
+                                        initial_path=pkg.local_path,
+                                        initial_name=pkg.name,
+                                    )
+                            imgui.separator()
+                        else:
+                            if imgui.menu_item_simple(i18n.t("Check Selected Latest")):
+                                self._query_packages([pkg])
+                            if imgui.menu_item_simple(i18n.t("Update to compatible")):
+                                self.app.update_package(pkg, upgrade=False)
+                            if imgui.menu_item_simple(i18n.t("Upgrade to Latest")):
+                                self.app.update_package(pkg, upgrade=True)
+                            imgui.separator()
                         if imgui.menu_item_simple(i18n.t("Copy Name")):
                             copy_text(pkg.name)
                         if imgui.menu_item_simple(i18n.t("Copy Version")):
@@ -372,7 +509,10 @@ class ImGuiLibrariesTab:
                         imgui.text_colored(c["muted"], "—")
 
                     imgui.table_set_column_index(4)
-                    imgui.text_unformatted("PyPI" if pkg.kind.lower() == "pypi" else "Conda")
+                    if pkg.is_local:
+                        imgui.text_unformatted("Local (e)" if pkg.is_editable else "Local")
+                    else:
+                        imgui.text_unformatted("PyPI" if pkg.kind.lower() == "pypi" else "Conda")
 
                     imgui.table_set_column_index(5)
                     imgui.text_unformatted(pkg.requested_spec or "—")
@@ -381,7 +521,12 @@ class ImGuiLibrariesTab:
                     imgui.text_unformatted(format_size(pkg.size) if pkg.size else "—")
 
                     imgui.table_set_column_index(7)
-                    imgui.text_unformatted(truncate_text(pkg.source or "—", 36))
+                    source_display = (
+                        shorten_path(pkg.local_path, 42)
+                        if pkg.is_local and pkg.local_path
+                        else truncate_text(pkg.source or "—", 36)
+                    )
+                    imgui.text_unformatted(source_display)
 
                     if row_color is not None:
                         imgui.pop_style_color()
@@ -399,6 +544,13 @@ class ImGuiLibrariesTab:
                 imgui.same_line()
                 if imgui.small_button(i18n.t("Copy Name")):
                     copy_text(selected.name)
+                if selected.is_local and selected.local_path:
+                    imgui.same_line()
+                    if imgui.small_button(i18n.t("Open Source Folder")):
+                        self.app.open_path(selected.local_path)
+                    imgui.same_line()
+                    if imgui.small_button(i18n.t("Copy Local Path")):
+                        copy_text(selected.local_path)
                 imgui.same_line()
                 if imgui.small_button(i18n.t("Full Details")):
                     self._show_full_details(selected)
@@ -410,10 +562,16 @@ class ImGuiLibrariesTab:
                     imgui.table_setup_column("k2", imgui.TableColumnFlags_.width_fixed, 86.0)
                     imgui.table_setup_column("v2", imgui.TableColumnFlags_.width_stretch)
 
+                    type_label = (
+                        ("Local (editable)" if selected.is_editable else "Local")
+                        if selected.is_local
+                        else ("PyPI" if selected.kind == "pypi" else "Conda")
+                    )
+                    source_label = selected.local_path if selected.is_local and selected.local_path else (selected.source or "—")
                     pairs = [
-                        ("Type", "PyPI" if selected.kind == "pypi" else "Conda", "Build", selected.build or "—"),
+                        ("Type", type_label, "Build", selected.build or "—"),
                         ("Spec", selected.requested_spec or "—", "License", selected.license or "—"),
-                        ("Channel", selected.source or "—", "Size", format_size(selected.size) if selected.size else "—"),
+                        ("Local path" if selected.is_local else "Channel", source_label, "Size", format_size(selected.size) if selected.size else "—"),
                         ("Platform", selected.platform or "—", "Dependencies", str(len(selected.depends))),
                     ]
                     for k1, v1, k2, v2 in pairs:

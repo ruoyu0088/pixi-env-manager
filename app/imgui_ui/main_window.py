@@ -24,6 +24,7 @@ from imgui_kit import (
 
 from .. import i18n, workspace_config
 from ..jobs import JobManager, open_terminal
+from ..local_packages import build_add_local_args, build_remove_local_args
 from ..models import Package, TaskInfo, WorkspaceData, manifest_for_path
 from ..pixi import PixiClient, PixiError, find_pixi
 from ..state import AppState
@@ -1483,6 +1484,56 @@ class ImGuiMainApp(DesktopApp):
             title=f"{verb}: {package.name}",
             refresh=True,
             dangerous=True,
+        )
+
+    def open_install_local_package(
+        self, initial_path: str = "", initial_name: str = ""
+    ) -> None:
+        if not self._require_workspace() or not self.workspace:
+            return
+        features: List[str] = ["default"]
+        for env in self.workspace.envs:
+            for feat in env.features:
+                if feat and feat not in features:
+                    features.append(feat)
+        self.modals.open_install_local_package(
+            initial_path=initial_path,
+            initial_name=initial_name,
+            features=features,
+        )
+
+    def execute_install_local_package(
+        self,
+        *,
+        name: str,
+        path: str,
+        editable: bool = True,
+        feature: str = "default",
+    ) -> None:
+        if not self._require_workspace() or not self.workspace:
+            return
+        args = build_add_local_args(name, path, editable=editable, feature=feature)
+        self.run_pixi_command(
+            args,
+            title=f"Install local package: {name}",
+            refresh=True,
+            dangerous=False,
+            use_manifest=True,
+        )
+
+    def remove_local_package(self, package: Package) -> None:
+        if not self._require_workspace() or not self.workspace:
+            return
+        feature = ""
+        if package.scope.startswith("feature:"):
+            feature = package.scope.split(":", 1)[1]
+        args = build_remove_local_args(package.name, feature=feature)
+        self.run_pixi_command(
+            args,
+            title=f"Remove local package: {package.name}",
+            refresh=True,
+            dangerous=True,
+            use_manifest=True,
         )
 
     # ------------------------------------------------------------------

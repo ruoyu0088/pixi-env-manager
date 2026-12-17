@@ -55,6 +55,13 @@ class Package:
     compatible_to: Optional[str] = None
     scope: str = ""
     installed: bool = True
+    local_path: str = ""
+    is_editable: bool = False
+    local_managed: bool = False
+
+    @property
+    def is_local(self) -> bool:
+        return bool(self.local_path or self.is_editable)
 
     @property
     def key(self) -> str:

@@ -10,6 +10,7 @@ from typing import Callable, Dict, List, Optional
 from imgui_bundle import ImVec2, imgui
 
 from .. import i18n
+from ..local_packages import build_add_local_args, inspect_local_package_dir
 from ..models import manifest_for_path
 from ..util import shorten_path, truncate_text
 from ..workspace_init import build_init_args, default_platform
@@ -87,6 +88,19 @@ class ModalManager:
         self._task_args_needs_open = False
         self._task_args_task = None
         self._task_args_text = ""
+
+        # Install Local Package modal state
+        self._local_pkg_visible = False
+        self._local_pkg_needs_open = False
+        self._local_pkg_path = ""
+        self._local_pkg_name = ""
+        self._local_pkg_editable = True
+        self._local_pkg_features: List[str] = ["default"]
+        self._local_pkg_feature_idx = 0
+        self._local_pkg_detected_info = ""
+        self._local_pkg_detected_ok = False
+        self._local_pkg_last_inspected = ""
+        self._local_pkg_error = ""
 
         # Settings modal state
         self._settings_visible = False
@@ -222,6 +236,56 @@ class ModalManager:
         self._task_args_visible = True
         self._task_args_needs_open = True
 
+    def open_install_local_package(
+        self,
+        *,
+        initial_path: str = "",
+        initial_name: str = "",
+        features: Optional[List[str]] = None,
+    ) -> None:
+        self._local_pkg_path = (initial_path or "").strip()
+        self._local_pkg_name = (initial_name or "").strip()
+        self._local_pkg_editable = True
+        feats = ["default"]
+        for f in features or []:
+            if f and f not in feats:
+                feats.append(f)
+        self._local_pkg_features = feats
+        self._local_pkg_feature_idx = 0
+        self._local_pkg_detected_info = ""
+        self._local_pkg_detected_ok = False
+        self._local_pkg_last_inspected = ""
+        self._local_pkg_error = ""
+        if self._local_pkg_path:
+            self._inspect_local_pkg_dir(self._local_pkg_path, overwrite_name=not bool(self._local_pkg_name))
+        self._local_pkg_visible = True
+        self._local_pkg_needs_open = True
+
+    def _inspect_local_pkg_dir(self, path_text: str, overwrite_name: bool = True) -> None:
+        raw = (path_text or "").strip().strip('"')
+        self._local_pkg_last_inspected = raw
+        self._local_pkg_detected_info = ""
+        self._local_pkg_detected_ok = False
+        if not raw:
+            return
+        folder = Path(os.path.expanduser(raw))
+        if not folder.is_dir():
+            return
+        info = inspect_local_package_dir(folder)
+        if info.valid:
+            self._local_pkg_detected_ok = True
+            ver = f" {info.version}" if info.version else ""
+            self._local_pkg_detected_info = f"{info.manifest_file}: {info.name}{ver}"
+            if overwrite_name or not self._local_pkg_name.strip():
+                self._local_pkg_name = info.name
+        else:
+            self._local_pkg_detected_ok = False
+            self._local_pkg_detected_info = i18n.t(
+                "No pyproject.toml / setup.py / setup.cfg found in this folder."
+            )
+            if overwrite_name and not self._local_pkg_name.strip():
+                self._local_pkg_name = folder.name
+
     def open_settings(self) -> None:
         st = self.app.state
         self._set_pixi_path = str(st.get_setting("pixi_path", "") or "")
@@ -252,6 +316,7 @@ class ModalManager:
         self._render_add_env()
         self._render_remove_env()
         self._render_task_args()
+        self._render_install_local()
         self._render_settings()
         self._render_message()
 
@@ -766,6 +831,135 @@ class ModalManager:
             args_text = self._task_args_text
             self._task_args_visible = False
             self.app.execute_task_with_args(task, args_text)
+
+    # ------------------------------------------------------------------
+    # Install Local Package (Pixi native --pypi --path [--editable])
+    # ------------------------------------------------------------------
+    def _render_install_local(self) -> None:
+        if not self._local_pkg_visible:
+            return
+        popup_id = f"{i18n.t('Install Local Package')}###InstallLocalModal"
+        if self._local_pkg_needs_open:
+            imgui.open_popup(popup_id)
+            self._local_pkg_needs_open = False
+        self._center_next_window(620)
+        opened, keep = imgui.begin_popup_modal(
+            popup_id, True, imgui.WindowFlags_.always_auto_resize | imgui.WindowFlags_.no_collapse
+        )
+        if not opened:
+            self._local_pkg_visible = False
+            return
+        if not keep:
+            self._local_pkg_visible = False
+            imgui.close_current_popup()
+            imgui.end_popup()
+            return
+
+        c = self.app.theme.colors
+        imgui.text_unformatted(i18n.t("Local package directory"))
+        imgui.set_next_item_width(470)
+        changed_path, self._local_pkg_path = imgui.input_text(
+            "##local_pkg_path", self._local_pkg_path
+        )
+        if changed_path and self._local_pkg_path.strip() != self._local_pkg_last_inspected:
+            self._inspect_local_pkg_dir(self._local_pkg_path, overwrite_name=False)
+
+        imgui.same_line()
+        if imgui.button(f"{i18n.t('Browse Folder…')}##local_pkg_browse"):
+            start = (
+                self._local_pkg_path.strip()
+                or str(self.app.workspace.root.parent if self.app.workspace else Path.home())
+            )
+            self.app.file_dialogs.select_folder(
+                i18n.t("Choose local package folder"),
+                start,
+                lambda p: (
+                    setattr(self, "_local_pkg_path", p),
+                    self._inspect_local_pkg_dir(p, overwrite_name=True),
+                ),
+            )
+
+        if self._local_pkg_detected_info:
+            imgui.text_colored(
+                c["success"] if self._local_pkg_detected_ok else c["warning"],
+                self._local_pkg_detected_info,
+            )
+
+        imgui.spacing()
+        imgui.text_unformatted(i18n.t("Package name"))
+        imgui.set_next_item_width(340)
+        _, self._local_pkg_name = imgui.input_text("##local_pkg_name", self._local_pkg_name)
+        imgui.same_line()
+        _, self._local_pkg_editable = imgui.checkbox(
+            i18n.t("Editable (--editable)"), self._local_pkg_editable
+        )
+
+        if len(self._local_pkg_features) > 1:
+            imgui.spacing()
+            imgui.text_unformatted(i18n.t("Target feature"))
+            imgui.set_next_item_width(220)
+            _, self._local_pkg_feature_idx = imgui.combo(
+                "##local_pkg_feat",
+                self._local_pkg_feature_idx,
+                self._local_pkg_features,
+            )
+
+        feat = (
+            self._local_pkg_features[self._local_pkg_feature_idx]
+            if 0 <= self._local_pkg_feature_idx < len(self._local_pkg_features)
+            else "default"
+        )
+        pkg_name = self._local_pkg_name.strip()
+        pkg_path = self._local_pkg_path.strip().strip('"')
+        if pkg_name and pkg_path:
+            args = build_add_local_args(
+                pkg_name, pkg_path, editable=self._local_pkg_editable, feature=feat
+            )
+            preview = self.app.preview_pixi_command(args, use_manifest=True)
+        else:
+            preview = i18n.t("(Choose a local package folder and package name to preview the command)")
+
+        imgui.spacing()
+        imgui.text_colored(c["muted"], i18n.t("Command Preview"))
+        self.app.fonts.push_mono()
+        imgui.input_text_multiline(
+            "##local_pkg_preview",
+            preview,
+            ImVec2(590, 56),
+            imgui.InputTextFlags_.read_only,
+        )
+        imgui.pop_font()
+
+        if self._local_pkg_error:
+            imgui.text_colored(c["danger"], self._local_pkg_error)
+
+        imgui.spacing()
+        imgui.separator()
+        imgui.spacing()
+
+        with self.app.theme.accent_button():
+            if imgui.button(i18n.t("Install"), ImVec2(100, 0)):
+                if not pkg_path:
+                    self._local_pkg_error = i18n.t("Choose a local package folder.")
+                elif not Path(os.path.expanduser(pkg_path)).is_dir():
+                    self._local_pkg_error = i18n.t("The selected folder does not exist.")
+                elif not pkg_name:
+                    self._local_pkg_error = i18n.t("Enter the package name.")
+                else:
+                    self._local_pkg_visible = False
+                    imgui.close_current_popup()
+                    self.app.execute_install_local_package(
+                        name=pkg_name,
+                        path=pkg_path,
+                        editable=self._local_pkg_editable,
+                        feature=feat,
+                    )
+        imgui.same_line()
+        if imgui.button(i18n.t("Cancel"), ImVec2(90, 0)):
+            self._local_pkg_visible = False
+            imgui.close_current_popup()
+
+        imgui.end_popup()
 
     # ------------------------------------------------------------------
     # Settings & Font Configuration

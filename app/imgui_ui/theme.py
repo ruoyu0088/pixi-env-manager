@@ -28,6 +28,9 @@ APP_THEME_CONFIG = ThemeConfig(
 
 
 def palette_to_colors(p: ThemePalette) -> Dict[str, ImVec4]:
+    # Pick a distinct purple/violet for local/editable packages with good contrast on both light and dark themes
+    is_dark = (0.299 * p.window_bg.x + 0.587 * p.window_bg.y + 0.114 * p.window_bg.z) < 0.5
+    local_col = ImVec4(0.75, 0.52, 1.0, 1.0) if is_dark else ImVec4(0.52, 0.18, 0.80, 1.0)
     return {
         "bg": p.window_bg,
         "panel": p.card_bg,
@@ -44,6 +47,7 @@ def palette_to_colors(p: ThemePalette) -> Dict[str, ImVec4]:
         "warning": p.amber,
         "danger": p.red,
         "danger_hover": p.red_hover,
+        "local": local_col,
         "console_bg": p.stats_bg,
         "console_info": p.log_cmd,
         "console_err": p.log_err,
