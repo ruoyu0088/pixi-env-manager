@@ -10,6 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 from typing import Dict, List, Optional
 
 from .. import i18n
+from ..local_packages import build_add_local_args, inspect_local_package_dir
 from ..models import manifest_for_path
 
 
@@ -983,5 +984,199 @@ class SettingsDialog(tk.Toplevel):
             "clear_history": bool(getattr(self, "_clear_requested", False)),
             "language": language_code,
             "terminal": self.terminal_var.get().strip(),
+        }
+        self.destroy()
+
+
+class InstallLocalPackageDialog(tk.Toplevel):
+    """Dialog to install a local editable/path package via Pixi CLI."""
+
+    def __init__(
+        self,
+        parent,
+        *,
+        preview_builder,
+        features: List[str],
+        initial_path: str = "",
+        initial_name: str = "",
+        initial_dir: str = "",
+    ):
+        super().__init__(parent)
+        self.title("Install Local Package")
+        self.transient(parent)
+        self.resizable(False, False)
+        self.result: Optional[Dict[str, object]] = None
+        self._preview_builder = preview_builder
+        self._initial_dir = initial_dir or str(Path.home())
+
+        frame = ttk.Frame(self, padding=16)
+        frame.pack(fill="both", expand=True)
+
+        ttk.Label(frame, text="Local package directory", style="CardTitle.TLabel").grid(
+            row=0, column=0, columnspan=3, sticky="w"
+        )
+        self.path_var = tk.StringVar(value=initial_path)
+        ttk.Entry(frame, textvariable=self.path_var, width=54).grid(
+            row=1, column=0, columnspan=2, sticky="ew", pady=(4, 2)
+        )
+        ttk.Button(frame, text="Browse Folder…", command=self._browse).grid(
+            row=1, column=2, padx=(8, 0)
+        )
+
+        self.detect_var = tk.StringVar(value="")
+        self.detect_label = ttk.Label(
+            frame, textvariable=self.detect_var, style="Muted.TLabel"
+        )
+        self.detect_label.grid(row=2, column=0, columnspan=3, sticky="w", pady=(2, 8))
+
+        ttk.Label(frame, text="Package name", style="CardTitle.TLabel").grid(
+            row=3, column=0, sticky="w"
+        )
+        self.name_var = tk.StringVar(value=initial_name)
+        ttk.Entry(frame, textvariable=self.name_var, width=30).grid(
+            row=4, column=0, sticky="ew", pady=(4, 6)
+        )
+
+        opts = ttk.Frame(frame)
+        opts.grid(row=4, column=1, columnspan=2, sticky="w", padx=(12, 0))
+        self.editable_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(
+            opts, text="Editable (--editable)", variable=self.editable_var
+        ).pack(side="left")
+        self.abs_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(
+            opts, text="Use absolute path", variable=self.abs_var
+        ).pack(side="left", padx=(10, 0))
+
+        feat_values = ["default"]
+        for feat in features:
+            if feat and feat not in feat_values:
+                feat_values.append(feat)
+        self.feature_var = tk.StringVar(value="default")
+        if len(feat_values) > 1:
+            ttk.Label(frame, text="Target feature", style="CardTitle.TLabel").grid(
+                row=5, column=0, sticky="w", pady=(6, 2)
+            )
+            ttk.Combobox(
+                frame,
+                textvariable=self.feature_var,
+                values=tuple(feat_values),
+                state="readonly",
+                width=22,
+            ).grid(row=6, column=0, sticky="w", pady=(0, 6))
+
+        ttk.Label(frame, text="Command Preview", style="Muted.TLabel").grid(
+            row=7, column=0, columnspan=3, sticky="w", pady=(8, 2)
+        )
+        self.preview_text = tk.Text(
+            frame, height=3, width=68, wrap="word", state="disabled"
+        )
+        self.preview_text.grid(row=8, column=0, columnspan=3, sticky="ew")
+
+        buttons = ttk.Frame(frame)
+        buttons.grid(row=9, column=0, columnspan=3, sticky="ew", pady=(14, 0))
+        ttk.Button(buttons, text="Cancel", command=self.destroy).pack(side="right")
+        ttk.Button(
+            buttons, text="Install", style="Accent.TButton", command=self._accept
+        ).pack(side="right", padx=(0, 8))
+
+        frame.columnconfigure(0, weight=1)
+        for var in (self.path_var, self.name_var, self.editable_var, self.abs_var, self.feature_var):
+            var.trace_add("write", lambda *_: self._update_preview())
+        self.path_var.trace_add("write", lambda *_: self._inspect_dir(overwrite_name=False))
+
+        if initial_path:
+            self._inspect_dir(overwrite_name=not bool(initial_name))
+        self._update_preview()
+
+        self.bind("<Escape>", lambda _event: self.destroy())
+        self.grab_set()
+        self.update_idletasks()
+        self._center(parent)
+        i18n.localize_widget_tree(self)
+
+    def _center(self, parent) -> None:
+        try:
+            px = parent.winfo_rootx()
+            py = parent.winfo_rooty()
+            self.geometry(
+                "+{}+{}".format(
+                    px + max(0, (parent.winfo_width() - self.winfo_width()) // 2),
+                    py + max(0, (parent.winfo_height() - self.winfo_height()) // 2),
+                )
+            )
+        except tk.TclError:
+            pass
+
+    def _browse(self) -> None:
+        initial = self.path_var.get().strip() or self._initial_dir
+        chosen = filedialog.askdirectory(
+            parent=self, title=i18n.t("Choose local package folder"), initialdir=initial
+        )
+        if chosen:
+            self.path_var.set(chosen)
+            self._inspect_dir(overwrite_name=True)
+
+    def _inspect_dir(self, overwrite_name: bool = False) -> None:
+        raw = self.path_var.get().strip().strip('"')
+        if not raw:
+            self.detect_var.set("")
+            return
+        folder = Path(os.path.expanduser(raw))
+        if not folder.is_dir():
+            self.detect_var.set("")
+            return
+        info = inspect_local_package_dir(folder)
+        if info.valid:
+            ver = f" {info.version}" if info.version else ""
+            self.detect_var.set(f"{info.manifest_file}: {info.name}{ver}")
+            if overwrite_name or not self.name_var.get().strip():
+                self.name_var.set(info.name)
+        else:
+            self.detect_var.set(
+                i18n.t("No pyproject.toml / setup.py / setup.cfg found in this folder.")
+            )
+            if overwrite_name and not self.name_var.get().strip():
+                self.name_var.set(folder.name)
+
+    def _update_preview(self) -> None:
+        name = self.name_var.get().strip()
+        path = self.path_var.get().strip().strip('"')
+        if name and path:
+            args = build_add_local_args(
+                name,
+                path,
+                editable=bool(self.editable_var.get()),
+                feature=self.feature_var.get(),
+                absolute_path=bool(self.abs_var.get()),
+            )
+            text = self._preview_builder(args)
+        else:
+            text = i18n.t(
+                "(Choose a local package folder and package name to preview the command)"
+            )
+        self.preview_text.configure(state="normal")
+        self.preview_text.delete("1.0", "end")
+        self.preview_text.insert("1.0", text)
+        self.preview_text.configure(state="disabled")
+
+    def _accept(self) -> None:
+        path = self.path_var.get().strip().strip('"')
+        name = self.name_var.get().strip()
+        if not path:
+            messagebox.showinfo("Install Local Package", "Choose a local package folder.", parent=self)
+            return
+        if not Path(os.path.expanduser(path)).is_dir():
+            messagebox.showerror("Install Local Package", "The selected folder does not exist.", parent=self)
+            return
+        if not name:
+            messagebox.showinfo("Install Local Package", "Enter the package name.", parent=self)
+            return
+        self.result = {
+            "name": name,
+            "path": path,
+            "editable": bool(self.editable_var.get()),
+            "feature": self.feature_var.get(),
+            "absolute_path": bool(self.abs_var.get()),
         }
         self.destroy()

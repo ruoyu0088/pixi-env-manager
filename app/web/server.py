@@ -328,6 +328,37 @@ def create_app(
     def api_compatible():
         return jsonify(service.compatible_updates())
 
+    @app.post("/api/packages/local/inspect")
+    @_login_required
+    def api_local_inspect():
+        payload = request.get_json(silent=True) or {}
+        return jsonify(service.inspect_local_package(str(payload.get("path") or "")))
+
+    @app.post("/api/packages/local/add")
+    @_login_required
+    def api_local_add():
+        payload = request.get_json(silent=True) or {}
+        return jsonify(
+            service.add_local_package(
+                str(payload.get("name") or ""),
+                str(payload.get("path") or ""),
+                editable=bool(payload.get("editable", True)),
+                feature=str(payload.get("feature") or ""),
+                absolute_path=bool(payload.get("absolute_path", True)),
+            )
+        )
+
+    @app.post("/api/packages/local/remove")
+    @_login_required
+    def api_local_remove():
+        payload = request.get_json(silent=True) or {}
+        return jsonify(
+            service.remove_local_package(
+                str(payload.get("name") or ""),
+                feature=str(payload.get("feature") or ""),
+            )
+        )
+
     @app.get("/api/commands")
     @_login_required
     def api_commands():

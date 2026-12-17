@@ -23,6 +23,13 @@ from ..command_specs import (
 from .. import workspace_config
 from ..i18n import LANGUAGES
 from ..jobs import JobHub, JobManager, open_terminal
+from ..local_packages import (
+    build_add_local_args,
+    build_remove_local_args,
+    inspect_local_package_dir,
+    resolve_manifest_local_path,
+    scan_site_packages_local,
+)
 from ..manifest import normalize_package_name
 from ..models import Package, TaskInfo, WorkspaceData, manifest_for_path
 from ..pixi import PixiClient, PixiError
@@ -339,11 +346,94 @@ class WebService:
             if workspace is None:
                 return []
             if self.base_mode:
-                return self._base_packages(workspace)
-            packages = workspace.packages_for_env(self.environment)
+                packages = self._base_packages(workspace)
+                self._enrich_local_packages(workspace, "default", packages, base_mode=True)
+                return sorted(packages, key=lambda item: item.name.casefold())
+            packages = list(workspace.packages_for_env(self.environment))
             for package in packages:
                 package.scope = workspace.scopes.scope_for(package.name)
+            self._enrich_local_packages(workspace, self.environment, packages, base_mode=False)
             return sorted(packages, key=lambda item: item.name.casefold())
+
+    def _enrich_local_packages(
+        self,
+        workspace: WorkspaceData,
+        env_name: str,
+        packages: List[Package],
+        *,
+        base_mode: bool,
+    ) -> None:
+        env_info = workspace.get_env(env_name)
+        prefix = env_info.prefix if env_info else ""
+        site_locals = scan_site_packages_local(prefix)
+        by_norm: Dict[str, Package] = {}
+
+        for pkg in packages:
+            norm = normalize_package_name(pkg.name)
+            by_norm[norm] = pkg
+            pkg.local_path = ""
+            pkg.is_editable = False
+            pkg.local_managed = False
+
+            manifest_local = workspace.scopes.local_spec_for(pkg.name)
+            if manifest_local is not None:
+                scope, spec = manifest_local
+                pkg.scope = scope
+                pkg.local_path = resolve_manifest_local_path(workspace.manifest, spec.local_path)
+                pkg.is_editable = spec.editable
+                pkg.local_managed = True
+                pkg.is_explicit = True
+                pkg.requested_spec = "editable" if spec.editable else "path"
+
+            if norm in site_locals:
+                sl = site_locals[norm]
+                if not pkg.local_path:
+                    pkg.local_path = str(sl.get("local_path") or "")
+                if sl.get("editable"):
+                    pkg.is_editable = True
+                pkg.is_explicit = True
+
+        for scope, spec in workspace.scopes.all_local_specs():
+            norm = normalize_package_name(spec.name)
+            if norm in by_norm:
+                continue
+            resolved = resolve_manifest_local_path(workspace.manifest, spec.local_path)
+            sl = site_locals.get(norm)
+            pkg = Package(
+                name=spec.name,
+                version=str(sl.get("version") or "—") if sl else "—",
+                kind=spec.kind,
+                source=resolved,
+                is_explicit=True,
+                requested_spec="editable" if spec.editable else "path",
+                scope=scope,
+                installed=sl is not None,
+                local_path=resolved,
+                is_editable=spec.editable,
+                local_managed=True,
+            )
+            packages.append(pkg)
+            by_norm[norm] = pkg
+
+        if not base_mode:
+            for norm, sl in site_locals.items():
+                if norm in by_norm:
+                    continue
+                pkg = Package(
+                    name=str(sl.get("name") or norm),
+                    version=str(sl.get("version") or ""),
+                    kind="pypi",
+                    source=str(sl.get("local_path") or ""),
+                    is_explicit=True,
+                    requested_spec="unmanaged",
+                    scope="local",
+                    installed=True,
+                    local_path=str(sl.get("local_path") or ""),
+                    is_editable=bool(sl.get("editable")),
+                    local_managed=False,
+                )
+                packages.append(pkg)
+                by_norm[norm] = pkg
 
     def _base_packages(self, workspace: WorkspaceData) -> List[Package]:
         installed = {
@@ -1043,13 +1133,77 @@ class WebService:
         return job
 
     # ------------------------------------------------------------------
+    # Local editable/path packages (Pixi native)
+    # ------------------------------------------------------------------
+    def inspect_local_package(self, path_text: str) -> Dict[str, Any]:
+        raw = (path_text or "").strip().strip('"')
+        if not raw:
+            raise WebServiceError("Choose a local package folder.", 400)
+        folder = Path(os.path.expanduser(raw))
+        if not folder.is_dir():
+            raise WebServiceError("The selected folder does not exist.", 400)
+        info = inspect_local_package_dir(folder)
+        return {
+            "path": str(folder),
+            "name": info.name or folder.name,
+            "version": info.version,
+            "manifest_file": info.manifest_file,
+            "valid": info.valid,
+        }
+
+    def add_local_package(
+        self,
+        name: str,
+        path_text: str,
+        *,
+        editable: bool = True,
+        feature: str = "",
+        absolute_path: bool = True,
+    ) -> Dict[str, Any]:
+        self._require_workspace()
+        pkg_name = (name or "").strip()
+        pkg_path = (path_text or "").strip().strip('"')
+        if not pkg_path:
+            raise WebServiceError("Choose a local package folder.", 400)
+        if not Path(os.path.expanduser(pkg_path)).is_dir():
+            raise WebServiceError("The selected folder does not exist.", 400)
+        if not pkg_name:
+            raise WebServiceError("Enter the package name.", 400)
+        args = build_add_local_args(
+            pkg_name,
+            pkg_path,
+            editable=bool(editable),
+            feature=feature,
+            absolute_path=bool(absolute_path),
+        )
+        return self.start_pixi_job(
+            args,
+            title="Install local package: {}".format(pkg_name),
+            refresh=True,
+            use_manifest=True,
+        )
+
+    def remove_local_package(self, name: str, *, feature: str = "") -> Dict[str, Any]:
+        self._require_workspace()
+        pkg_name = (name or "").strip()
+        if not pkg_name:
+            raise WebServiceError("Enter the package name.", 400)
+        args = build_remove_local_args(pkg_name, feature=feature)
+        return self.start_pixi_job(
+            args,
+            title="Remove local package: {}".format(pkg_name),
+            refresh=True,
+            use_manifest=True,
+        )
+
+    # ------------------------------------------------------------------
     def _package_json(self, package: Package) -> Dict[str, Any]:
         return {
             "name": package.name,
             "version": package.version,
             "build": package.build,
             "kind": package.kind,
-            "source": package.short_source(),
+            "source": package.local_path if package.is_local and package.local_path else package.short_source(),
             "is_explicit": package.is_explicit,
             "requested_spec": package.requested_spec,
             "license": package.license,
@@ -1060,6 +1214,10 @@ class WebService:
             "latest_error": package.latest_error,
             "status": package.status_text,
             "status_level": package.status_level,
+            "is_local": package.is_local,
+            "is_editable": package.is_editable,
+            "local_path": package.local_path,
+            "local_managed": package.local_managed,
         }
 
     def _task_json(self, task: TaskInfo) -> Dict[str, Any]:

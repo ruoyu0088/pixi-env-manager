@@ -119,6 +119,7 @@
           <div class="toolbar">
             <label class="radio"><input type="radio" name="package-filter" value="user" checked><span data-i18n="User-installed">User-installed</span></label>
             <label class="radio"><input type="radio" name="package-filter" value="all"><span data-i18n="All packages">All packages</span></label>
+            <label class="radio"><input type="radio" name="package-filter" value="local"><span id="package-local-label" data-i18n="Local">Local</span></label>
             <input id="package-search" type="search" placeholder="Search" data-i18n-placeholder="Search">
             <select id="package-kind">
               <option value="" data-i18n="All">All</option>
@@ -131,6 +132,7 @@
             <button class="button" id="update-package" type="button" data-i18n="Update">Update</button>
             <button class="button" id="upgrade-package" type="button" data-i18n="Upgrade">Upgrade</button>
             <button class="button button-danger" id="remove-package" type="button" data-i18n="Remove">Remove</button>
+            <button class="button" id="install-local-package" type="button" data-i18n="Install Local…">Install Local…</button>
             <button class="button button-primary" id="add-package" type="button" data-i18n="Add Package">Add Package</button>
           </div>
           <div class="status-line" id="package-status"></div>

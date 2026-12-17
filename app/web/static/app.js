@@ -316,10 +316,14 @@
     const query = ($("#package-search").value || "").trim().toLowerCase();
     const kind = $("#package-kind").value;
     return (data.packages || []).filter((pkg) => {
-      if (filter === "user" && !pkg.is_explicit) return false;
+      if (filter === "local") {
+        if (!pkg.is_local) return false;
+      } else if (filter === "user" && !pkg.is_explicit) {
+        return false;
+      }
       if (kind && String(pkg.kind).toLowerCase() !== kind) return false;
       if (query) {
-        const hay = `${pkg.name} ${pkg.version} ${pkg.requested_spec} ${pkg.source} ${pkg.license}`.toLowerCase();
+        const hay = `${pkg.name} ${pkg.version} ${pkg.requested_spec} ${pkg.source} ${pkg.license} ${pkg.local_path || ""}`.toLowerCase();
         if (!hay.includes(query)) return false;
       }
       return true;
@@ -329,16 +333,25 @@
   function renderPackages() {
     const rows = $("#package-rows");
     const data = state.data;
+    const allPackages = data?.packages || [];
+    const localCount = allPackages.filter((p) => p.is_local).length;
+    const localLabel = $("#package-local-label");
+    if (localLabel) {
+      localLabel.textContent = `${t("Local")} (${localCount})`;
+    }
     const packages = filteredPackages();
     if (!data?.opened) {
       rows.innerHTML = "";
       $("#package-status").textContent = t("Open a workspace first.");
       return;
     }
-    const allCount = (data.packages || []).length;
-    $("#package-status").textContent = `${packages.length} / ${allCount} · ${t("Explicit dependencies")}: ${(data.packages || []).filter((p) => p.is_explicit).length}`;
+    const allCount = allPackages.length;
+    $("#package-status").textContent = `${packages.length} / ${allCount} · ${t("Explicit dependencies")}: ${allPackages.filter((p) => p.is_explicit).length} · ${t("Local")}: ${localCount}`;
     rows.innerHTML = packages.map((pkg) => {
-      const selected = state.selectedPackage === pkg.name ? " class=\"selected\"" : "";
+      const classes = [];
+      if (state.selectedPackage === pkg.name) classes.push("selected");
+      if (pkg.is_local) classes.push("pkg-local");
+      const clsAttr = classes.length ? ` class="${classes.join(" ")}"` : "";
       const tag = pkg.latest_error ? "error" : pkg.status_level === "update" ? "update" : pkg.status_level === "ok" ? "ok" : "";
       const scope = String(pkg.scope || "").split(":")[0];
       const status = pkg.installed === false
@@ -350,12 +363,14 @@
             : pkg.status_level === "ok"
               ? t("Up to date")
               : t("Not checked");
-      return `<tr data-package="${escapeAttr(pkg.name)}"${selected}>
+      const kindCls = pkg.is_local ? "local" : (pkg.kind === "pypi" ? "pypi" : "");
+      const kindTxt = pkg.is_local ? (pkg.is_editable ? "Local (e)" : "Local") : typeLabel(pkg.kind);
+      return `<tr data-package="${escapeAttr(pkg.name)}"${clsAttr}>
         <td><strong>${escapeHtml(pkg.name)}</strong></td>
         <td>${escapeHtml(pkg.version || "—")}</td>
         <td>${escapeHtml(pkg.latest || "")}</td>
         <td><span class="tag ${tag}">${escapeHtml(status)}</span></td>
-        <td><span class="tag ${pkg.kind === "pypi" ? "pypi" : ""}">${escapeHtml(typeLabel(pkg.kind))}</span></td>
+        <td><span class="tag ${kindCls}">${escapeHtml(kindTxt)}</span></td>
         <td><span class="scope-${escapeAttr(scope)}">${escapeHtml(scopeLabel(pkg.scope))}</span></td>
         <td>${escapeHtml(pkg.requested_spec || "")}</td>
         <td>${escapeHtml(pkg.source || "")}</td>
@@ -577,6 +592,70 @@
     };
   }
 
+  function openInstallLocalPackage(initialPath = "", initialName = "") {
+    const modal = openModal(`
+      <h2>${escapeHtml(t("Install Local Package"))}</h2>
+      <div class="form-grid">
+        <label>${escapeHtml(t("Local package directory"))}</label>
+        <div style="display:flex;gap:6px;">
+          <input id="local-path" type="text" value="${escapeAttr(initialPath)}" placeholder="C:\\path\\to\\package" style="flex:1;">
+          <button class="button" id="local-detect" type="button">${escapeHtml(t("Refresh"))}</button>
+        </div>
+        <label>${escapeHtml(t("Package name"))}</label>
+        <input id="local-name" type="text" value="${escapeAttr(initialName)}" placeholder="my-package">
+        <label>${escapeHtml(t("Editable (--editable)"))}</label>
+        <input id="local-editable" type="checkbox" checked>
+        <label>${escapeHtml(t("Use absolute path"))}</label>
+        <input id="local-absolute" type="checkbox" checked>
+        <label>${escapeHtml(t("Target feature"))}</label>
+        <input id="local-feature" type="text" placeholder="default">
+      </div>
+      <p class="muted" id="local-detect-msg"></p>
+      <div class="modal-actions">
+        <button class="button" data-close>${escapeHtml(t("Cancel"))}</button>
+        <button class="button button-primary" id="local-install">${escapeHtml(t("Install"))}</button>
+      </div>`);
+    const detect = async () => {
+      const p = $("#local-path", modal).value.trim();
+      if (!p) return;
+      try {
+        const info = await api("/api/packages/local/inspect", { method: "POST", body: { path: p } });
+        if (info.name) $("#local-name", modal).value = info.name;
+        $("#local-detect-msg", modal).textContent = info.valid
+          ? `${info.manifest_file}: ${info.name}${info.version ? " " + info.version : ""}`
+          : t("No pyproject.toml / setup.py / setup.cfg found in this folder.");
+      } catch (error) {
+        $("#local-detect-msg", modal).textContent = error.message;
+      }
+    };
+    $("#local-detect", modal).onclick = detect;
+    $("#local-path", modal).addEventListener("blur", detect);
+    if (initialPath && !initialName) detect();
+    $("#local-install", modal).onclick = async () => {
+      const path = $("#local-path", modal).value.trim();
+      const name = $("#local-name", modal).value.trim();
+      if (!path || !name) {
+        toast(t("Choose a local package folder."), "error");
+        return;
+      }
+      try {
+        addJob(await api("/api/packages/local/add", {
+          method: "POST",
+          body: {
+            name,
+            path,
+            editable: $("#local-editable", modal).checked,
+            absolute_path: $("#local-absolute", modal).checked,
+            feature: $("#local-feature", modal).value.trim(),
+          },
+        }));
+        closeModal(modal);
+      } catch (error) {
+        toast(error.message, "error");
+      }
+    };
+  }
+
   async function openSettings() {
     let settings = { terminal: "" };
     try {
@@ -681,6 +760,23 @@
     const pkg = selectedPackage();
     if (!pkg) {
       toast(t("Select a package first."), "error");
+      return;
+    }
+    if (pkg.is_local) {
+      if (!pkg.local_managed) {
+        openInstallLocalPackage(pkg.local_path || "", pkg.name);
+        return;
+      }
+      const feature = String(pkg.scope).startsWith("feature:") ? pkg.scope.slice(8) : "";
+      if (!confirm(t("Remove {}?", pkg.name))) return;
+      try {
+        addJob(await api("/api/packages/local/remove", {
+          method: "POST",
+          body: { name: pkg.name, feature },
+        }));
+      } catch (error) {
+        toast(error.message, "error");
+      }
       return;
     }
     let environment = "";
@@ -1348,6 +1444,7 @@
     $("#query-latest").onclick = queryLatest;
     $("#check-compatible").onclick = checkCompatible;
     $("#add-package").onclick = openAddPackage;
+    $("#install-local-package").onclick = () => openInstallLocalPackage();
     $("#remove-package").onclick = removeSelected;
     $("#update-package").onclick = () => updateSelected(false);
     $("#upgrade-package").onclick = () => updateSelected(true);

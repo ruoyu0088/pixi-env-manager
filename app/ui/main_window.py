@@ -15,6 +15,7 @@ from typing import Callable, Dict, List, Optional
 
 from .. import i18n, workspace_config
 from ..jobs import JobManager, open_terminal
+from ..local_packages import build_add_local_args, build_remove_local_args
 from ..models import Package, TaskInfo, WorkspaceData, manifest_for_path
 from ..pixi import PixiClient, PixiError, find_pixi
 from ..state import AppState
@@ -25,6 +26,7 @@ from .commands_tab import CommandsTab
 from .console_panel import ConsolePanel
 from .dialogs import (
     AddEnvironmentDialog,
+    InstallLocalPackageDialog,
     NewWorkspaceDialog,
     OpenEnvironmentDialog,
     RemoveEnvironmentDialog,
@@ -1629,6 +1631,58 @@ class MainWindow:
             title="{}: {}".format(verb, package.name),
             refresh=True,
             dangerous=True,
+        )
+
+    def open_install_local_package(
+        self, initial_path: str = "", initial_name: str = ""
+    ) -> None:
+        if not self._require_workspace() or not self.workspace:
+            return
+        features: List[str] = ["default"]
+        for env in self.workspace.envs:
+            for feat in env.features:
+                if feat and feat not in features:
+                    features.append(feat)
+        dialog = InstallLocalPackageDialog(
+            self.root,
+            preview_builder=lambda args: self.preview_pixi_command(args, use_manifest=True),
+            features=features,
+            initial_path=initial_path,
+            initial_name=initial_name,
+            initial_dir=str(self.workspace.root.parent),
+        )
+        self.root.wait_window(dialog)
+        if not dialog.result:
+            return
+        res = dialog.result
+        args = build_add_local_args(
+            str(res["name"]),
+            str(res["path"]),
+            editable=bool(res["editable"]),
+            feature=str(res["feature"]),
+            absolute_path=bool(res["absolute_path"]),
+        )
+        self.run_pixi_command(
+            args,
+            title="Install local package: {}".format(res["name"]),
+            refresh=True,
+            dangerous=False,
+            use_manifest=True,
+        )
+
+    def remove_local_package(self, package: Package) -> None:
+        if not self._require_workspace() or not self.workspace:
+            return
+        feature = ""
+        if package.scope.startswith("feature:"):
+            feature = package.scope.split(":", 1)[1]
+        args = build_remove_local_args(package.name, feature=feature)
+        self.run_pixi_command(
+            args,
+            title="Remove local package: {}".format(package.name),
+            refresh=True,
+            dangerous=True,
+            use_manifest=True,
         )
 
     # ------------------------------------------------------------------

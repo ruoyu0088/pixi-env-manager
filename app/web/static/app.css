@@ -13,6 +13,8 @@
   --good: #16815d;
   --warn: #b7791f;
   --danger: #c2413a;
+  --local: #852ecc;
+  --local-soft: #f3e8ff;
   --sidebar: #ffffff;
   --sidebar-text: #18212b;
   --sidebar-muted: #64748b;
@@ -45,6 +47,8 @@
   --good: #57d3a1;
   --warn: #f1c46b;
   --danger: #ff8178;
+  --local: #c084fc;
+  --local-soft: #2e1a47;
   --sidebar: #0b1118;
   --sidebar-text: #e6edf5;
   --sidebar-muted: #8fa2b6;
@@ -402,4 +406,13 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-soft
   .environment-select { flex: 1; }
   .form-grid { grid-template-columns: 1fr; }
   .output-panel { height: 180px; }
+}
+
+.package-table tr.pkg-local td {
+  color: var(--local);
+}
+.tag.local {
+  color: var(--local);
+  background: var(--local-soft);
+  border-color: var(--local);
 }

@@ -8,9 +8,10 @@ from tkinter import messagebox, ttk
 from typing import Dict, List, Optional, Tuple
 
 from .. import i18n
+from ..local_packages import resolve_manifest_local_path, scan_site_packages_local
 from ..manifest import normalize_package_name
 from ..models import Package, WorkspaceData
-from ..util import format_size, truncate_text
+from ..util import format_size, shorten_path, truncate_text
 from ..versions import compare_versions
 from .widgets import Tooltip
 
@@ -58,6 +59,14 @@ class LibrariesTab(ttk.Frame):
             command=self.refresh_view,
         )
         self.all_radio.pack(side="left", padx=(8, 0))
+        self.local_radio = ttk.Radiobutton(
+            toolbar,
+            text="Local",
+            variable=self.filter_var,
+            value="local",
+            command=self.refresh_view,
+        )
+        self.local_radio.pack(side="left", padx=(8, 0))
 
         ttk.Label(toolbar, text="Search", style="Muted.TLabel").pack(
             side="left", padx=(16, 4)
@@ -99,6 +108,12 @@ class LibrariesTab(ttk.Frame):
             toolbar, text="Check Selected Latest", command=self.query_selected_latest
         )
         self.latest_button.pack(side="right", padx=(0, 6))
+        self.install_local_button = ttk.Button(
+            toolbar,
+            text="Install Local…",
+            command=self.app.open_install_local_package,
+        )
+        self.install_local_button.pack(side="right", padx=(0, 6))
 
         self.status_var = tk.StringVar(value="")
         self.status_label = ttk.Label(
@@ -301,6 +316,7 @@ class LibrariesTab(ttk.Frame):
         self.tree.tag_configure("compatible", foreground=colors["warning"])
         self.tree.tag_configure("error", foreground=colors["danger"])
         self.tree.tag_configure("pypi", foreground=colors["accent"])
+        self.tree.tag_configure("local", foreground=colors["local"])
 
     def set_workspace(
         self,
@@ -316,13 +332,88 @@ class LibrariesTab(ttk.Frame):
             self.packages = []
         elif base_mode:
             self.packages = self._base_packages(workspace)
+            self._enrich_local_packages(workspace, "default")
         else:
-            self.packages = workspace.packages_for_env(env_name)
+            self.packages = list(workspace.packages_for_env(env_name))
             for package in self.packages:
                 package.scope = workspace.scopes.scope_for(package.name)
+            self._enrich_local_packages(workspace, env_name)
         self._detail_key = None
         self._update_headline()
         self.refresh_view()
+
+    def _enrich_local_packages(self, workspace: WorkspaceData, env_name: str) -> None:
+        env_info = workspace.get_env(env_name)
+        prefix = env_info.prefix if env_info else ""
+        site_locals = scan_site_packages_local(prefix)
+        by_norm: Dict[str, Package] = {}
+
+        for pkg in self.packages:
+            norm = normalize_package_name(pkg.name)
+            by_norm[norm] = pkg
+            pkg.local_path = ""
+            pkg.is_editable = False
+            pkg.local_managed = False
+
+            manifest_local = workspace.scopes.local_spec_for(pkg.name)
+            if manifest_local is not None:
+                scope, spec = manifest_local
+                pkg.scope = scope
+                pkg.local_path = resolve_manifest_local_path(workspace.manifest, spec.local_path)
+                pkg.is_editable = spec.editable
+                pkg.local_managed = True
+                pkg.is_explicit = True
+                pkg.requested_spec = "editable" if spec.editable else "path"
+
+            if norm in site_locals:
+                sl = site_locals[norm]
+                if not pkg.local_path:
+                    pkg.local_path = str(sl.get("local_path") or "")
+                if sl.get("editable"):
+                    pkg.is_editable = True
+                pkg.is_explicit = True
+
+        for scope, spec in workspace.scopes.all_local_specs():
+            norm = normalize_package_name(spec.name)
+            if norm in by_norm:
+                continue
+            resolved = resolve_manifest_local_path(workspace.manifest, spec.local_path)
+            sl = site_locals.get(norm)
+            pkg = Package(
+                name=spec.name,
+                version=str(sl.get("version") or "—") if sl else "—",
+                kind=spec.kind,
+                source=resolved,
+                is_explicit=True,
+                requested_spec="editable" if spec.editable else "path",
+                scope=scope,
+                installed=sl is not None,
+                local_path=resolved,
+                is_editable=spec.editable,
+                local_managed=True,
+            )
+            self.packages.append(pkg)
+            by_norm[norm] = pkg
+
+        if not self.base_mode:
+            for norm, sl in site_locals.items():
+                if norm in by_norm:
+                    continue
+                pkg = Package(
+                    name=str(sl.get("name") or norm),
+                    version=str(sl.get("version") or ""),
+                    kind="pypi",
+                    source=str(sl.get("local_path") or ""),
+                    is_explicit=True,
+                    requested_spec="unmanaged",
+                    scope="local",
+                    installed=True,
+                    local_path=str(sl.get("local_path") or ""),
+                    is_editable=bool(sl.get("editable")),
+                    local_managed=False,
+                )
+                self.packages.append(pkg)
+                by_norm[norm] = pkg
 
     def _base_packages(self, workspace: WorkspaceData) -> List[Package]:
         installed = {
@@ -376,17 +467,26 @@ class LibrariesTab(ttk.Frame):
             return
         all_packages = self.packages
         user_count = sum(1 for package in all_packages if package.is_explicit)
+        local_count = sum(1 for package in all_packages if package.is_local)
+        self.local_radio.configure(text="{} ({})".format(i18n.t("Local"), local_count))
         if self.base_mode:
-            self.filter_var.set("user")
-            self.user_radio.configure(text="Base dependencies ({})".format(user_count))
-            self.all_radio.configure(
-                text="All Packages ({})".format(len(all_packages)), state="disabled"
+            if self.filter_var.get() not in ("user", "local"):
+                self.filter_var.set("user")
+            self.user_radio.configure(
+                text="{} ({})".format(i18n.t("Base dependencies"), user_count)
             )
-            mode = "user"
-        else:
-            self.user_radio.configure(text="User-installed ({})".format(user_count))
             self.all_radio.configure(
-                text="All Packages ({})".format(len(all_packages)), state="normal"
+                text="{} ({})".format(i18n.t("All Packages"), len(all_packages)),
+                state="disabled",
+            )
+            mode = self.filter_var.get()
+        else:
+            self.user_radio.configure(
+                text="{} ({})".format(i18n.t("User-installed"), user_count)
+            )
+            self.all_radio.configure(
+                text="{} ({})".format(i18n.t("All Packages"), len(all_packages)),
+                state="normal",
             )
             mode = self.filter_var.get()
         query = self.search_var.get().strip().lower()
@@ -395,7 +495,10 @@ class LibrariesTab(ttk.Frame):
 
         filtered: List[Package] = []
         for package in all_packages:
-            if mode == "user" and not package.is_explicit:
+            if mode == "local":
+                if not package.is_local:
+                    continue
+            elif mode == "user" and not package.is_explicit:
                 continue
             if kind == "Conda" and package.kind.lower() != "conda":
                 continue
@@ -409,6 +512,7 @@ class LibrariesTab(ttk.Frame):
                         package.requested_spec,
                         package.source,
                         package.license,
+                        package.local_path,
                     )
                 ).lower()
                 if query not in haystack:
@@ -428,8 +532,20 @@ class LibrariesTab(ttk.Frame):
                 tags.append("update")
             elif package.compatible_to and not package.latest:
                 tags.append("compatible")
-            if package.kind.lower() == "pypi":
+            if package.is_local:
+                tags.append("local")
+            elif package.kind.lower() == "pypi":
                 tags.append("pypi")
+            kind_text = (
+                ("Local (e)" if package.is_editable else "Local")
+                if package.is_local
+                else ("PyPI" if package.kind.lower() == "pypi" else "Conda")
+            )
+            source_text = (
+                shorten_path(package.local_path, 48)
+                if package.is_local and package.local_path
+                else package.short_source()
+            )
             self.tree.insert(
                 "",
                 "end",
@@ -439,10 +555,10 @@ class LibrariesTab(ttk.Frame):
                     package.version,
                     package.latest or "",
                     package.status_text,
-                    "PyPI" if package.kind.lower() == "pypi" else "Conda",
+                    kind_text,
                     package.scope_text,
                     package.requested_spec or "",
-                    package.short_source(),
+                    source_text,
                     package.license or "—",
                     format_size(package.size),
                 ),
@@ -725,10 +841,39 @@ class LibrariesTab(ttk.Frame):
             self._update_details()
         menu = tk.Menu(self, tearoff=0)
         self.app.theme.style_menu(menu)
-        menu.add_command(label="Check Latest", command=self.query_selected_latest)
-        menu.add_command(label="Update to compatible", command=lambda: self._update_selected(False))
-        menu.add_command(label="Upgrade to Latest", command=lambda: self._update_selected(True))
-        menu.add_separator()
+        pkg = self._selected_package()
+        if pkg is not None and pkg.is_local:
+            if pkg.local_path:
+                menu.add_command(
+                    label="Open Source Folder",
+                    command=lambda p=pkg.local_path: self.app.open_path(p),
+                )
+                menu.add_command(
+                    label="Copy Local Path",
+                    command=lambda p=pkg.local_path: (
+                        self.clipboard_clear(),
+                        self.clipboard_append(p),
+                    ),
+                )
+            if pkg.local_managed:
+                menu.add_command(
+                    label="Remove Local Package",
+                    command=lambda target=pkg: self.app.remove_local_package(target),
+                )
+            else:
+                menu.add_command(
+                    label="Add to Pixi…",
+                    command=lambda target=pkg: self.app.open_install_local_package(
+                        initial_path=target.local_path,
+                        initial_name=target.name,
+                    ),
+                )
+            menu.add_separator()
+        else:
+            menu.add_command(label="Check Latest", command=self.query_selected_latest)
+            menu.add_command(label="Update to compatible", command=lambda: self._update_selected(False))
+            menu.add_command(label="Upgrade to Latest", command=lambda: self._update_selected(True))
+            menu.add_separator()
         menu.add_command(label="Copy Package Name", command=self._copy_selected_name)
         menu.add_command(label="Copy Installed Version", command=self._copy_version)
         i18n.localize_menu(menu)
