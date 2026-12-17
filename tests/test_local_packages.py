@@ -46,13 +46,26 @@ class LocalPackageTests(unittest.TestCase):
             self.assertEqual(info.version, "1.0.0")
 
     def test_build_add_and_remove_local_args(self) -> None:
+        abs_args = build_add_local_args(
+            "imgui-kit", "C:/ws/imgui-kit", editable=True, absolute_path=True
+        )
+        self.assertEqual(abs_args[:3], ["add", "--pypi", "--editable"])
+        self.assertTrue(abs_args[3].startswith("imgui-kit @ file:///"))
+        self.assertTrue(abs_args[3].endswith("/ws/imgui-kit"))
+
         self.assertEqual(
-            build_add_local_args("imgui-kit", "C:/ws/imgui-kit", editable=True),
+            build_add_local_args(
+                "imgui-kit", "C:/ws/imgui-kit", editable=True, absolute_path=False
+            ),
             ["add", "--pypi", "imgui-kit", "--path", "C:/ws/imgui-kit", "--editable"],
         )
         self.assertEqual(
             build_add_local_args(
-                "imgui-kit", "C:/ws/imgui-kit", editable=False, feature="dev"
+                "imgui-kit",
+                "C:/ws/imgui-kit",
+                editable=False,
+                feature="dev",
+                absolute_path=False,
             ),
             ["add", "--pypi", "imgui-kit", "--path", "C:/ws/imgui-kit", "--feature", "dev"],
         )

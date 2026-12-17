@@ -113,19 +113,44 @@ def inspect_local_package_dir(directory: Path) -> LocalDirInfo:
     return info
 
 
+def path_to_file_url(path: str) -> str:
+    """Convert a local filesystem path to a PEP 508 file:/// URL."""
+    raw = (path or "").strip().strip('"')
+    if not raw:
+        return ""
+    p = Path(os.path.expanduser(raw))
+    try:
+        p = p.resolve()
+    except OSError:
+        p = Path(os.path.abspath(str(p)))
+    return p.as_uri()
+
+
 def build_add_local_args(
     name: str,
     path: str,
     *,
     editable: bool = True,
     feature: str = "",
+    absolute_path: bool = True,
 ) -> List[str]:
-    """Build native ``pixi add --pypi <name> --path <path> [--editable]`` arguments."""
+    """Build native ``pixi add --pypi`` arguments for a local package.
+
+    When ``absolute_path`` is True, uses PEP 508 ``name @ file:///...`` syntax
+    so Pixi keeps the absolute path in ``pixi.toml``. When False, uses
+    ``--path <dir>`` so Pixi stores a path relative to ``pixi.toml``.
+    """
     pkg_name = (name or "").strip()
     pkg_path = (path or "").strip().strip('"')
-    args: List[str] = ["add", "--pypi", pkg_name, "--path", pkg_path]
-    if editable:
-        args.append("--editable")
+    if absolute_path:
+        args: List[str] = ["add", "--pypi"]
+        if editable:
+            args.append("--editable")
+        args.append(f"{pkg_name} @ {path_to_file_url(pkg_path)}")
+    else:
+        args = ["add", "--pypi", pkg_name, "--path", pkg_path]
+        if editable:
+            args.append("--editable")
     feat = (feature or "").strip()
     if feat and feat != "default":
         args.extend(["--feature", feat])

@@ -95,6 +95,7 @@ class ModalManager:
         self._local_pkg_path = ""
         self._local_pkg_name = ""
         self._local_pkg_editable = True
+        self._local_pkg_absolute = True
         self._local_pkg_features: List[str] = ["default"]
         self._local_pkg_feature_idx = 0
         self._local_pkg_detected_info = ""
@@ -246,6 +247,7 @@ class ModalManager:
         self._local_pkg_path = (initial_path or "").strip()
         self._local_pkg_name = (initial_name or "").strip()
         self._local_pkg_editable = True
+        self._local_pkg_absolute = True
         feats = ["default"]
         for f in features or []:
             if f and f not in feats:
@@ -887,11 +889,15 @@ class ModalManager:
 
         imgui.spacing()
         imgui.text_unformatted(i18n.t("Package name"))
-        imgui.set_next_item_width(340)
+        imgui.set_next_item_width(260)
         _, self._local_pkg_name = imgui.input_text("##local_pkg_name", self._local_pkg_name)
         imgui.same_line()
         _, self._local_pkg_editable = imgui.checkbox(
             i18n.t("Editable (--editable)"), self._local_pkg_editable
+        )
+        imgui.same_line()
+        _, self._local_pkg_absolute = imgui.checkbox(
+            i18n.t("Use absolute path"), self._local_pkg_absolute
         )
 
         if len(self._local_pkg_features) > 1:
@@ -913,7 +919,11 @@ class ModalManager:
         pkg_path = self._local_pkg_path.strip().strip('"')
         if pkg_name and pkg_path:
             args = build_add_local_args(
-                pkg_name, pkg_path, editable=self._local_pkg_editable, feature=feat
+                pkg_name,
+                pkg_path,
+                editable=self._local_pkg_editable,
+                feature=feat,
+                absolute_path=self._local_pkg_absolute,
             )
             preview = self.app.preview_pixi_command(args, use_manifest=True)
         else:
@@ -953,6 +963,7 @@ class ModalManager:
                         path=pkg_path,
                         editable=self._local_pkg_editable,
                         feature=feat,
+                        absolute_path=self._local_pkg_absolute,
                     )
         imgui.same_line()
         if imgui.button(i18n.t("Cancel"), ImVec2(90, 0)):

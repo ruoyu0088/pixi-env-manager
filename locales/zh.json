@@ -686,5 +686,6 @@
   "(Choose a local package folder and package name to preview the command)": "（选择本地库目录并填写库名后显示命令预览）",
   "Choose a local package folder.": "请选择本地库目录。",
   "The selected folder does not exist.": "所选目录不存在。",
-  "Enter the package name.": "请输入库名。"
+  "Enter the package name.": "请输入库名。",
+  "Use absolute path": "使用绝对路径"
 }

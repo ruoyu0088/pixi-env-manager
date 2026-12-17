@@ -686,5 +686,6 @@
   "(Choose a local package folder and package name to preview the command)": "（フォルダとパッケージ名を指定するとコマンドを表示します）",
   "Choose a local package folder.": "ローカルパッケージのフォルダを選択してください。",
   "The selected folder does not exist.": "選択されたフォルダが存在しません。",
-  "Enter the package name.": "パッケージ名を入力してください。"
+  "Enter the package name.": "パッケージ名を入力してください。",
+  "Use absolute path": "絶対パスを使用"
 }

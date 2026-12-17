@@ -1509,10 +1509,17 @@ class ImGuiMainApp(DesktopApp):
         path: str,
         editable: bool = True,
         feature: str = "default",
+        absolute_path: bool = True,
     ) -> None:
         if not self._require_workspace() or not self.workspace:
             return
-        args = build_add_local_args(name, path, editable=editable, feature=feature)
+        args = build_add_local_args(
+            name,
+            path,
+            editable=editable,
+            feature=feature,
+            absolute_path=absolute_path,
+        )
         self.run_pixi_command(
             args,
             title=f"Install local package: {name}",
