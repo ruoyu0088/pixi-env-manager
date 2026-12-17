@@ -53,6 +53,8 @@ class ImGuiLibrariesTab:
         self.workspace = workspace
         self.env_name = env_name
         self.base_mode = base_mode
+        if base_mode and self.filter_scope == "user":
+            self.filter_scope = "all"
         self.loading_text = ""
         if workspace is None:
             self.packages = []
@@ -297,10 +299,10 @@ class ImGuiLibrariesTab:
                 self.filter_scope = "user"
                 self._cache_dirty = True
             imgui.same_line()
-            if imgui.radio_button(i18n.t("All Packages"), self.filter_scope == "all"):
-                self.filter_scope = "all"
-                self._cache_dirty = True
-            imgui.same_line()
+        if imgui.radio_button(i18n.t("All Packages"), self.filter_scope == "all"):
+            self.filter_scope = "all"
+            self._cache_dirty = True
+        imgui.same_line()
         local_radio_lbl = f"{i18n.t('Local')} ({local_count})##filter_local"
         if imgui.radio_button(local_radio_lbl, self.filter_scope == "local"):
             self.filter_scope = "local"
