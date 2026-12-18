@@ -15,11 +15,14 @@ from imgui_bundle import ImVec2, imgui
 
 from imgui_kit import (
     DesktopApp,
+    IconButton,
+    SplitPane,
+    TabControl,
+    TabItem,
     ThemePalette,
-    active_tab_text,
+    Toolbar,
+    ToolbarCombo,
     default_settings_path,
-    u32,
-    with_alpha,
 )
 
 from .. import i18n, workspace_config
@@ -113,9 +116,113 @@ class ImGuiMainApp(DesktopApp):
             on_stop_all=self.stop_all_jobs,
         )
 
-        # Tab selection request ("overview" | "packages" | "tasks" | "python" | "commands" | "editor")
-        self._select_tab: Optional[str] = None
-        self._active_tab_key: str = "overview"
+        # Center tabs (reusable TabControl)
+        self.center_tabs = TabControl(
+            "##main_tabs",
+            [
+                TabItem("overview", lambda: i18n.t("Overview"), self.overview_tab.render),
+                TabItem("packages", lambda: i18n.t("Packages"), self.libraries_tab.render),
+                TabItem("tasks", lambda: i18n.t("Task"), self.tasks_tab.render),
+                TabItem("python", lambda: i18n.t("Python"), self.python_tab.render),
+                TabItem("commands", lambda: i18n.t("Command"), self.commands_tab.render),
+                TabItem("editor", self._manifest_tab_label, self.editor_tab.render),
+            ],
+            active_key="overview",
+        )
+
+        # Resizable horizontal (Sidebar | Center Tabs) & vertical (Top | Console) SplitPanes
+        self.h_split = SplitPane(
+            "##main_hsplit",
+            self._render_sidebar_pane,
+            lambda: self.center_tabs.render(tab_style="tabs", bordered=True),
+            orientation="horizontal",
+            size=float(self._sidebar_width),
+            fixed_pane="first",
+            min_size=180.0,
+            max_size=600.0,
+            min_other=420.0,
+            collapsed=self._sidebar_collapsed,
+            on_resize=lambda w: setattr(self, "_sidebar_width", int(w)),
+            on_collapsed_changed=lambda c: setattr(self, "_sidebar_collapsed", c),
+        )
+        self.v_split = SplitPane(
+            "##main_vsplit",
+            self.h_split,
+            self._render_console_pane,
+            orientation="vertical",
+            size=float(self._console_height),
+            fixed_pane="second",
+            min_size=110.0,
+            max_size=600.0,
+            min_other=160.0,
+            collapsed=self._console_collapsed,
+            on_resize=lambda h: setattr(self, "_console_height", int(h)),
+            on_collapsed_changed=lambda c: setattr(self, "_console_collapsed", c),
+        )
+
+        # Declarative right-aligned titlebar toolbar (fixed right positions, unaffected by title length)
+        ws_disabled = lambda: self.workspace is None or self._loading
+        self.topbar_toolbar = Toolbar(
+            [
+                ToolbarCombo(
+                    "##env_combo",
+                    self._env_combo_items,
+                    self._env_combo_index,
+                    self._on_env_combo_changed,
+                    width=165.0,
+                    disabled=ws_disabled,
+                    tooltip=self._env_combo_tooltip,
+                ),
+                IconButton(
+                    "##tb_open_env",
+                    "folder",
+                    self.open_environment_dialog,
+                    variant="accent",
+                    tooltip=lambda: f"{i18n.t('Open Environment')} (Ctrl+O)",
+                ),
+                IconButton(
+                    "##tb_recent_btn",
+                    "clock",
+                    tooltip=lambda: i18n.t("Recent  ▾").replace("▾", "").strip(),
+                    popup_renderer=self._render_recent_popup,
+                ),
+                IconButton(
+                    "##tb_env_manage",
+                    "layers",
+                    disabled=ws_disabled,
+                    tooltip=lambda: i18n.t("Environments  ▾").replace("▾", "").strip(),
+                    popup_renderer=self._render_env_manage_popup,
+                ),
+                IconButton(
+                    "##tb_refresh",
+                    "refresh",
+                    self.refresh_current,
+                    disabled=ws_disabled,
+                    tooltip=lambda: f"{i18n.t('Refresh')} (F5)",
+                ),
+                IconButton(
+                    "##toggle_sb",
+                    "sidebar",
+                    self.h_split.toggle_collapsed,
+                    active=lambda: not self.h_split.collapsed,
+                    tooltip=lambda: i18n.t("Toggle Sidebar (Ctrl+B)"),
+                ),
+                IconButton(
+                    "##toggle_con",
+                    "console",
+                    self.v_split.toggle_collapsed,
+                    active=lambda: not self.v_split.collapsed,
+                    tooltip=lambda: i18n.t("Toggle Console (Ctrl+J)"),
+                ),
+                IconButton(
+                    "##tb_settings",
+                    "settings",
+                    self.modals.open_settings,
+                    tooltip=lambda: i18n.t("Settings"),
+                ),
+            ],
+            gap=6.0,
+        )
 
     def _read_int_setting(self, key: str, default: int, lo: int, hi: int) -> int:
         try:
@@ -246,12 +353,8 @@ class ImGuiMainApp(DesktopApp):
         self.run_async(worker, ok, err)
 
     # ------------------------------------------------------------------
-    # Integrated Titlebar: current environment title + right-aligned icons
+    # Integrated Titlebar: current environment title + right-aligned Toolbar
     # ------------------------------------------------------------------
-    _TOPBAR_ENV_COMBO_W = 165.0
-    _TOPBAR_ICON_GAP = 6.0
-    _TOPBAR_ICON_COUNT = 7
-
     def get_ui_language(self) -> str:
         return i18n.current_language()
 
@@ -268,248 +371,72 @@ class ImGuiMainApp(DesktopApp):
         short_manifest = shorten_path(str(self.workspace.manifest), 48)
         return f"{ws_name} [{env_label}]  —  {short_manifest}"
 
-    def measure_topbar_extra(self) -> float:
-        frame_h = imgui.get_frame_height()
-        icon_w = max(32.0, frame_h + 6.0)
-        return (
-            self._TOPBAR_ENV_COMBO_W
-            + self._TOPBAR_ICON_COUNT * icon_w
-            + self._TOPBAR_ICON_COUNT * self._TOPBAR_ICON_GAP
+    def _manifest_tab_label(self) -> str:
+        lbl = self.workspace.manifest.name if self.workspace else "pixi.toml"
+        return f"{lbl} *" if self.editor_tab.is_dirty else lbl
+
+    def _env_combo_items(self) -> list[str]:
+        base_label = self._base_label()
+        return [base_label] + (list(self.workspace.env_names) if self.workspace else [])
+
+    def _env_combo_index(self) -> int:
+        items = self._env_combo_items()
+        cur = self._base_label() if self.base_mode else (self.environment or "")
+        return items.index(cur) if cur in items else 0
+
+    def _env_combo_tooltip(self) -> str:
+        if self.workspace is None:
+            return ""
+        cur = self._base_label() if self.base_mode else (self.environment or "")
+        return f"{i18n.t('Environment')}: {cur}"
+
+    def _on_env_combo_changed(self, _idx: int, chosen: str) -> None:
+        if chosen == self._base_label():
+            self.set_base_mode(True)
+        else:
+            self.set_environment(chosen)
+
+    def _render_recent_popup(self) -> None:
+        c = self.theme.colors
+        recent = self.state.recent(30)
+        if not recent:
+            imgui.text_colored(c["muted"], i18n.t("(no recent environments)"))
+            return
+        for idx, item in enumerate(recent):
+            manifest = str(item.get("manifest") or "")
+            env = str(item.get("environment") or "")
+            name = str(item.get("name") or Path(manifest).parent.name)
+            label = f"{truncate_text(name, 26)} [{env}]  —  {shorten_path(manifest, 44)}##tb_rec_{idx}"
+            if imgui.menu_item_simple(label):
+                self.open_recent(manifest, env)
+        imgui.separator()
+        if imgui.menu_item_simple(i18n.t("Clear recent")):
+            self._clear_recent()
+
+    def _render_env_manage_popup(self) -> None:
+        if imgui.menu_item_simple(i18n.t("Add Environment…")):
+            self.open_add_environment()
+        can_rm = bool(
+            self.workspace
+            and not self.base_mode
+            and self.environment
+            and self.environment != "default"
         )
+        if imgui.menu_item_simple(i18n.t("Delete Current Environment…"), "", False, can_rm):
+            self.open_remove_environment()
+
+    def measure_topbar_extra(self) -> float:
+        return self.topbar_toolbar.measure_width()
 
     def render_topbar_extra(self) -> None:
-        c = self.theme.colors
-        dl = imgui.get_window_draw_list()
-        frame_h = imgui.get_frame_height()
-        icon_w = max(32.0, frame_h + 6.0)
-        gap = self._TOPBAR_ICON_GAP
-        cur_y = imgui.get_cursor_pos_y()
-        text_col = u32(self.theme.text)
-        muted_col = u32(self.theme.text_muted)
-        accent_col = u32(self.theme.accent)
-        on_accent_col = u32(self.theme.text_on_accent)
-        disabled = self.workspace is None or self._loading
-        icon_col_ws = muted_col if disabled else text_col
+        self.topbar_toolbar.render()
 
-        # 1. Fixed-width Environment selector combo
-        base_label = self._base_label()
-        env_items = [base_label] + (list(self.workspace.env_names) if self.workspace else [])
-        current_display = base_label if self.base_mode else (self.environment or "")
-        cur_idx = env_items.index(current_display) if current_display in env_items else 0
-        imgui.begin_disabled(disabled)
-        imgui.set_next_item_width(self._TOPBAR_ENV_COMBO_W)
-        changed, new_idx = imgui.combo("##env_combo", cur_idx, env_items)
-        if changed and 0 <= new_idx < len(env_items):
-            chosen = env_items[new_idx]
-            if chosen == base_label:
-                self.set_base_mode(True)
-            else:
-                self.set_environment(chosen)
-        imgui.end_disabled()
-        if self.workspace is not None:
-            tooltip(f"{i18n.t('Environment')}: {current_display}")
+    def _render_sidebar_pane(self) -> None:
+        avail = imgui.get_content_region_avail()
+        self.sidebar.render(avail.x, avail.y)
 
-        # 2. Open Environment (accent folder-open icon)
-        imgui.same_line(0, gap)
-        imgui.set_cursor_pos_y(cur_y)
-        bp = imgui.get_cursor_screen_pos()
-        with self.theme.accent_button():
-            if imgui.button("##tb_open_env", ImVec2(icon_w, frame_h)):
-                self.open_environment_dialog()
-        tooltip(f"{i18n.t('Open Environment')} (Ctrl+O)")
-        cx = bp.x + icon_w * 0.5
-        cy = bp.y + frame_h * 0.5
-        # Crisp folder vector icon
-        dl.add_polyline(
-            [
-                ImVec2(cx - 6.5, cy - 4.5),
-                ImVec2(cx - 2.0, cy - 4.5),
-                ImVec2(cx - 0.5, cy - 2.8),
-                ImVec2(cx + 6.5, cy - 2.8),
-                ImVec2(cx + 6.5, cy + 5.0),
-                ImVec2(cx - 6.5, cy + 5.0),
-            ],
-            on_accent_col,
-            1.5,
-            imgui.ImDrawFlags_.closed,
-        )
-
-        # 3. Recent Environments (clock/history icon + popup)
-        imgui.same_line(0, gap)
-        imgui.set_cursor_pos_y(cur_y)
-        bp = imgui.get_cursor_screen_pos()
-        if imgui.button("##tb_recent_btn", ImVec2(icon_w, frame_h)):
-            imgui.open_popup("##recent_popup")
-        tooltip(i18n.t("Recent  ▾").replace("▾", "").strip())
-        cx = bp.x + icon_w * 0.5
-        cy = bp.y + frame_h * 0.5
-        dl.add_circle(ImVec2(cx, cy), 6.2, text_col, 20, 1.5)
-        dl.add_line(ImVec2(cx, cy), ImVec2(cx, cy - 3.6), text_col, 1.5)
-        dl.add_line(ImVec2(cx, cy), ImVec2(cx + 2.8, cy + 1.6), text_col, 1.5)
-        imgui.set_next_window_pos(
-            ImVec2(bp.x + icon_w, bp.y + frame_h + 4.0),
-            imgui.Cond_.appearing,
-            ImVec2(1.0, 0.0),
-        )
-        if imgui.begin_popup("##recent_popup"):
-            recent = self.state.recent(30)
-            if not recent:
-                imgui.text_colored(c["muted"], i18n.t("(no recent environments)"))
-            else:
-                for idx, item in enumerate(recent):
-                    manifest = str(item.get("manifest") or "")
-                    env = str(item.get("environment") or "")
-                    name = str(item.get("name") or Path(manifest).parent.name)
-                    label = f"{truncate_text(name, 26)} [{env}]  —  {shorten_path(manifest, 44)}##tb_rec_{idx}"
-                    if imgui.menu_item_simple(label):
-                        self.open_recent(manifest, env)
-                imgui.separator()
-                if imgui.menu_item_simple(i18n.t("Clear recent")):
-                    self._clear_recent()
-            imgui.end_popup()
-
-        # 4. Manage Environments (stacked layers icon + popup)
-        imgui.same_line(0, gap)
-        imgui.set_cursor_pos_y(cur_y)
-        bp = imgui.get_cursor_screen_pos()
-        imgui.begin_disabled(disabled)
-        if imgui.button("##tb_env_manage", ImVec2(icon_w, frame_h)):
-            imgui.open_popup("##env_manage_popup")
-        imgui.end_disabled()
-        tooltip(i18n.t("Environments  ▾").replace("▾", "").strip())
-        cx = bp.x + icon_w * 0.5
-        cy = bp.y + frame_h * 0.5
-        # Top diamond
-        dl.add_polyline(
-            [
-                ImVec2(cx, cy - 6.0),
-                ImVec2(cx + 6.5, cy - 2.3),
-                ImVec2(cx, cy + 1.2),
-                ImVec2(cx - 6.5, cy - 2.3),
-            ],
-            icon_col_ws,
-            1.4,
-            imgui.ImDrawFlags_.closed,
-        )
-        # Middle chevron
-        dl.add_polyline(
-            [ImVec2(cx - 6.2, cy + 1.0), ImVec2(cx, cy + 4.2), ImVec2(cx + 6.2, cy + 1.0)],
-            icon_col_ws,
-            1.4,
-            0,
-        )
-        # Bottom chevron
-        dl.add_polyline(
-            [ImVec2(cx - 6.2, cy + 3.8), ImVec2(cx, cy + 7.0), ImVec2(cx + 6.2, cy + 3.8)],
-            icon_col_ws,
-            1.4,
-            0,
-        )
-        imgui.set_next_window_pos(
-            ImVec2(bp.x + icon_w, bp.y + frame_h + 4.0),
-            imgui.Cond_.appearing,
-            ImVec2(1.0, 0.0),
-        )
-        if imgui.begin_popup("##env_manage_popup"):
-            if imgui.menu_item_simple(i18n.t("Add Environment…")):
-                self.open_add_environment()
-            can_rm = bool(
-                self.workspace
-                and not self.base_mode
-                and self.environment
-                and self.environment != "default"
-            )
-            if imgui.menu_item_simple(
-                i18n.t("Delete Current Environment…"), "", False, can_rm
-            ):
-                self.open_remove_environment()
-            imgui.end_popup()
-
-        # 5. Refresh (circular arrow icon)
-        imgui.same_line(0, gap)
-        imgui.set_cursor_pos_y(cur_y)
-        bp = imgui.get_cursor_screen_pos()
-        imgui.begin_disabled(disabled)
-        if imgui.button("##tb_refresh", ImVec2(icon_w, frame_h)):
-            self.refresh_current()
-        imgui.end_disabled()
-        tooltip(f"{i18n.t('Refresh')} (F5)")
-        cx = bp.x + icon_w * 0.5
-        cy = bp.y + frame_h * 0.5
-        r_ref = 5.6
-        dl.path_clear()
-        dl.path_arc_to(ImVec2(cx, cy), r_ref, -math.pi * 0.25, math.pi * 1.35, 18)
-        dl.path_stroke(icon_col_ws, 1.55, 0)
-        # Arrowhead at top-right (-pi * 0.25)
-        ax = cx + r_ref * math.cos(-math.pi * 0.25)
-        ay = cy + r_ref * math.sin(-math.pi * 0.25)
-        dl.add_polyline(
-            [ImVec2(ax - 3.6, ay - 0.6), ImVec2(ax + 0.5, ay + 0.2), ImVec2(ax - 0.5, ay - 3.8)],
-            icon_col_ws,
-            1.5,
-            0,
-        )
-
-        # 6. Toggle Sidebar (left-pane layout icon)
-        imgui.same_line(0, gap)
-        imgui.set_cursor_pos_y(cur_y)
-        bp = imgui.get_cursor_screen_pos()
-        sb_open = not self._sidebar_collapsed
-        if imgui.button("##toggle_sb", ImVec2(icon_w, frame_h)):
-            self._sidebar_collapsed = not self._sidebar_collapsed
-        tooltip(i18n.t("Toggle Sidebar (Ctrl+B)"))
-        cx = bp.x + icon_w * 0.5
-        cy = bp.y + frame_h * 0.5
-        rx0, ry0, rx1, ry1 = cx - 6.8, cy - 5.2, cx + 6.8, cy + 5.2
-        sb_split_x = rx0 + 4.4
-        if sb_open:
-            dl.add_rect_filled(
-                ImVec2(rx0 + 0.8, ry0 + 0.8),
-                ImVec2(sb_split_x, ry1 - 0.8),
-                u32(with_alpha(self.theme.accent, 0.45)),
-                1.5,
-            )
-        sb_stroke = accent_col if sb_open else text_col
-        dl.add_rect(ImVec2(rx0, ry0), ImVec2(rx1, ry1), sb_stroke, 2.0, 1.4)
-        dl.add_line(ImVec2(sb_split_x, ry0), ImVec2(sb_split_x, ry1), sb_stroke, 1.3)
-
-        # 7. Toggle Console (bottom-pane layout icon)
-        imgui.same_line(0, gap)
-        imgui.set_cursor_pos_y(cur_y)
-        bp = imgui.get_cursor_screen_pos()
-        con_open = not self._console_collapsed
-        if imgui.button("##toggle_con", ImVec2(icon_w, frame_h)):
-            self._console_collapsed = not self._console_collapsed
-        tooltip(i18n.t("Toggle Console (Ctrl+J)"))
-        cx = bp.x + icon_w * 0.5
-        cy = bp.y + frame_h * 0.5
-        rx0, ry0, rx1, ry1 = cx - 6.8, cy - 5.2, cx + 6.8, cy + 5.2
-        con_split_y = ry1 - 3.8
-        if con_open:
-            dl.add_rect_filled(
-                ImVec2(rx0 + 0.8, con_split_y),
-                ImVec2(rx1 - 0.8, ry1 - 0.8),
-                u32(with_alpha(self.theme.accent, 0.45)),
-                1.5,
-            )
-        con_stroke = accent_col if con_open else text_col
-        dl.add_rect(ImVec2(rx0, ry0), ImVec2(rx1, ry1), con_stroke, 2.0, 1.4)
-        dl.add_line(ImVec2(rx0, con_split_y), ImVec2(rx1, con_split_y), con_stroke, 1.3)
-
-        # 8. Settings (3-row sliders icon)
-        imgui.same_line(0, gap)
-        imgui.set_cursor_pos_y(cur_y)
-        bp = imgui.get_cursor_screen_pos()
-        if imgui.button("##tb_settings", ImVec2(icon_w, frame_h)):
-            self.modals.open_settings()
-        tooltip(i18n.t("Settings"))
-        cx = bp.x + icon_w * 0.5
-        cy = bp.y + frame_h * 0.5
-        for dy, kx in ((-4.2, -2.5), (0.0, 2.5), (4.2, -1.0)):
-            ly = cy + dy
-            dl.add_line(ImVec2(cx - 6.2, ly), ImVec2(cx + 6.2, ly), text_col, 1.4)
-            dl.add_circle_filled(ImVec2(cx + kx, ly), 2.1, u32(self.theme.card_bg), 10)
-            dl.add_circle(ImVec2(cx + kx, ly), 2.1, text_col, 10, 1.3)
+    def _render_console_pane(self) -> None:
+        self.console.render(imgui.get_content_region_avail().y)
 
     # ------------------------------------------------------------------
     # Main per-frame UI render
@@ -518,56 +445,11 @@ class ImGuiMainApp(DesktopApp):
         self._handle_shortcuts()
 
         style = imgui.get_style()
-        no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
         avail = imgui.get_content_region_avail()
         statusbar_h = imgui.get_text_line_height() + style.window_padding.y * 1.6 + 2.0
-        splitter_h = 6.0
-        spacing_y = style.item_spacing.y
+        body_h = max(160.0, avail.y - statusbar_h - style.item_spacing.y)
 
-        # Account for vertical spacing between top_area, optional splitter+console, statusbar
-        if self._console_collapsed:
-            body_total_h = max(160.0, avail.y - statusbar_h - spacing_y)
-            top_h = body_total_h
-            console_h = 0.0
-        else:
-            body_total_h = max(220.0, avail.y - statusbar_h - spacing_y * 3.0 - splitter_h)
-            console_h = max(110.0, min(float(self._console_height), body_total_h - 180.0))
-            top_h = max(160.0, body_total_h - console_h)
-
-        # --- Top area: Sidebar + Tabs ---
-        if imgui.begin_child("##main_top_area", ImVec2(0, top_h), imgui.ChildFlags_.none, no_scroll):
-            top_avail = imgui.get_content_region_avail()
-            vsplit_w = 6.0
-            if not self._sidebar_collapsed:
-                sb_w = max(180.0, min(float(self._sidebar_width), top_avail.x - 420.0))
-                self.sidebar.render(sb_w, top_avail.y)
-                imgui.same_line(0, 0)
-                imgui.invisible_button("##sidebar_hsplit", ImVec2(vsplit_w, top_avail.y))
-                if imgui.is_item_hovered() or imgui.is_item_active():
-                    imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ew)
-                if imgui.is_item_active():
-                    self._sidebar_width = int(
-                        max(180.0, min(top_avail.x - 420.0, sb_w + imgui.get_io().mouse_delta.x))
-                    )
-                imgui.same_line(0, 0)
-
-            self._render_center_tabs(top_avail.y)
-        imgui.end_child()
-
-        # --- Horizontal splitter + Console ---
-        if not self._console_collapsed:
-            imgui.invisible_button("##console_vsplit", ImVec2(-1, splitter_h))
-            if imgui.is_item_hovered() or imgui.is_item_active():
-                imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ns)
-            if imgui.is_item_active():
-                self._console_height = int(
-                    max(
-                        110.0,
-                        min(body_total_h - 180.0, console_h - imgui.get_io().mouse_delta.y),
-                    )
-                )
-            self.console.render(console_h)
-
+        self.v_split.render(0.0, body_h)
         self._render_statusbar(statusbar_h)
 
     def render_modals(self) -> None:
@@ -582,44 +464,9 @@ class ImGuiMainApp(DesktopApp):
         elif imgui.is_key_pressed(imgui.Key.f5, False):
             self.refresh_current()
         elif io.key_ctrl and imgui.is_key_pressed(imgui.Key.b, False):
-            self._sidebar_collapsed = not self._sidebar_collapsed
+            self.h_split.toggle_collapsed()
         elif io.key_ctrl and imgui.is_key_pressed(imgui.Key.j, False):
-            self._console_collapsed = not self._console_collapsed
-
-    def _render_center_tabs(self, height: float) -> None:
-        no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
-        if not imgui.begin_child("##center_tabs_panel", ImVec2(0, height), imgui.ChildFlags_.borders, no_scroll):
-            imgui.end_child()
-            return
-
-        manifest_label = self.workspace.manifest.name if self.workspace else "pixi.toml"
-        if self.editor_tab.is_dirty:
-            manifest_label += " *"
-
-        tab_defs = [
-            ("overview", i18n.t("Overview"), self.overview_tab.render),
-            ("packages", i18n.t("Packages"), self.libraries_tab.render),
-            ("tasks", i18n.t("Task"), self.tasks_tab.render),
-            ("python", i18n.t("Python"), self.python_tab.render),
-            ("commands", i18n.t("Command"), self.commands_tab.render),
-            ("editor", manifest_label, self.editor_tab.render),
-        ]
-        if imgui.begin_tab_bar("##main_tabs"):
-            for key, label, render_fn in tab_defs:
-                flags = 0
-                if self._select_tab == key:
-                    flags |= imgui.TabItemFlags_.set_selected
-                    self._select_tab = None
-                is_active = key == self._active_tab_key
-                with active_tab_text(self.theme, is_active):
-                    opened, _ = imgui.begin_tab_item(f"{label}###tab_{key}", None, flags)
-                if opened:
-                    self._active_tab_key = key
-                    render_fn()
-                    imgui.end_tab_item()
-            imgui.end_tab_bar()
-
-        imgui.end_child()
+            self.v_split.toggle_collapsed()
 
     def _render_statusbar(self, height: float) -> None:
         c = self.theme.colors
@@ -751,7 +598,7 @@ class ImGuiMainApp(DesktopApp):
                     self.state.add_recent(ws.manifest, self.environment, ws.name)
                 self.commands_tab.set_context_environment(self.environment)
                 self._apply_workspace()
-                self._select_tab = "overview"
+                self.center_tabs.select("overview")
                 self.set_status(
                     f"Opened {ws.name} / {self._base_label() if self.base_mode else self.environment}"
                 )
@@ -1122,8 +969,8 @@ class ImGuiMainApp(DesktopApp):
 
     def _job_started(self, job) -> None:
         self.console.start_job(job, job.command_line)
-        if self._console_collapsed:
-            self._console_collapsed = False
+        if self.v_split.collapsed:
+            self.v_split.collapsed = False
 
     def _handle_job_event(self, event) -> None:
         if event.kind == "line":
@@ -1692,7 +1539,7 @@ class ImGuiMainApp(DesktopApp):
         )
 
     def load_python_run(self, run: dict) -> None:
-        self._select_tab = "python"
+        self.center_tabs.select("python")
         self.python_tab.load_run(run)
 
     def _do_remove_python_run(self, run: dict) -> None:
@@ -1760,7 +1607,7 @@ class ImGuiMainApp(DesktopApp):
         self.set_status("Settings saved")
 
     def show_task(self, task: TaskInfo) -> None:
-        self._select_tab = "tasks"
+        self.center_tabs.select("tasks")
         self.tasks_tab.focus_task(task)
 
     def open_workspace_folder(self) -> None:
