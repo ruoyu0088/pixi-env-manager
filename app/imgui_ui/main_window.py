@@ -17,6 +17,7 @@ from imgui_kit import (
     DesktopApp,
     IconButton,
     SplitPane,
+    StatusBar,
     TabControl,
     TabItem,
     ThemePalette,
@@ -96,10 +97,23 @@ class ImGuiMainApp(DesktopApp):
         self._sidebar_collapsed = bool(self.state.get_setting("layout_sidebar_collapsed", False))
         self._console_collapsed = bool(self.state.get_setting("layout_console_collapsed", False))
 
-        # Status bar state
+        # Status bar state (backed by imgui_kit.StatusBar)
         self.status_text = i18n.t("Ready")
         self.status_danger = False
         self.pixi_status_text = i18n.t("Pixi: checking…")
+        self.statusbar = StatusBar(
+            "##statusbar",
+            text=lambda: self.status_text,
+            tone=lambda: "err" if self.status_danger else "muted",
+            right_items=[
+                lambda: (
+                    i18n.translate_dynamic(f"{self.job_manager.active_count} running")
+                    if self.job_manager.active_count
+                    else i18n.t("Idle")
+                ),
+                lambda: self.pixi_status_text,
+            ],
+        )
 
         # Tabs & panels
         self.sidebar = ImGuiSidebar(self)
@@ -469,30 +483,7 @@ class ImGuiMainApp(DesktopApp):
             self.v_split.toggle_collapsed()
 
     def _render_statusbar(self, height: float) -> None:
-        c = self.theme.colors
-        no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
-        imgui.push_style_color(imgui.Col_.child_bg, c["topbar"])
-        if imgui.begin_child("##statusbar", ImVec2(0, height), imgui.ChildFlags_.borders, no_scroll):
-            imgui.text_colored(
-                c["danger"] if self.status_danger else c["text"],
-                self.status_text,
-            )
-            active = self.job_manager.active_count
-            job_txt = (
-                i18n.translate_dynamic(f"{active} running")
-                if active
-                else i18n.t("Idle")
-            )
-            right_txt = f"{job_txt}   |   {self.pixi_status_text}"
-            text_w = imgui.calc_text_size(right_txt).x
-            win_w = imgui.get_window_width()
-            if win_w - text_w - 16 > imgui.get_cursor_pos_x():
-                imgui.same_line(win_w - text_w - 16)
-            else:
-                imgui.same_line()
-            imgui.text_colored(c["muted"], right_txt)
-        imgui.end_child()
-        imgui.pop_style_color()
+        self.statusbar.render(height=height)
 
     # ------------------------------------------------------------------
     # Workspace & Environment actions
