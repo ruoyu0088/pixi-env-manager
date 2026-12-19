@@ -96,10 +96,12 @@ start.bat --imgui
 start.bat --tk
 ```
 
-如需体验 ImGui 界面，请在 Python 环境中安装共享桌面壳库 **[`imgui-kit`](https://github.com/ruoyu0088/imgui-kit)**（会自动安装 `imgui-bundle>=1.93`）：
+如需体验 ImGui 界面，请在 Python 环境中从 [PyPI](https://pypi.org/project/imgui-kit/) 安装 **[`imgui-kit`](https://github.com/ruoyu0088/imgui-kit)**（会自动安装 `imgui-bundle>=1.93`）：
 
 ```powershell
-pip install git+https://github.com/ruoyu0088/imgui-kit.git
+pip install imgui-kit
+# 如果使用 Pixi 管理环境：
+pixi add --pypi imgui-kit
 ```
 
 也可以使用任意 Python 3.9+：
@@ -436,10 +438,12 @@ start.bat --imgui
 start.bat --tk
 ```
 
-To enable the ImGui frontend, install **[`imgui-kit`](https://github.com/ruoyu0088/imgui-kit)** (which automatically installs `imgui-bundle>=1.93`):
+To enable the ImGui frontend, install **[`imgui-kit`](https://github.com/ruoyu0088/imgui-kit)** from [PyPI](https://pypi.org/project/imgui-kit/) (which automatically installs `imgui-bundle>=1.93`):
 
 ```powershell
-pip install git+https://github.com/ruoyu0088/imgui-kit.git
+pip install imgui-kit
+# Or in a Pixi workspace:
+pixi add --pypi imgui-kit
 ```
 
 Any Python 3.9+ interpreter can also be used:
@@ -758,10 +762,12 @@ start.bat --imgui
 start.bat --tk
 ```
 
-ImGui UI を利用するには **[`imgui-kit`](https://github.com/ruoyu0088/imgui-kit)** をインストールします（`imgui-bundle>=1.93` も自動でインストールされます）：
+ImGui UI を利用するには [PyPI](https://pypi.org/project/imgui-kit/) から **[`imgui-kit`](https://github.com/ruoyu0088/imgui-kit)** をインストールします（`imgui-bundle>=1.93` も自動でインストールされます）：
 
 ```powershell
-pip install git+https://github.com/ruoyu0088/imgui-kit.git
+pip install imgui-kit
+# Pixi ワークスペースの場合：
+pixi add --pypi imgui-kit
 ```
 
 任意の Python 3.9+ も使用できます：
