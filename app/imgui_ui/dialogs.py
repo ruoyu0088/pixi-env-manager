@@ -581,6 +581,8 @@ class ModalManager:
         channels = [c.strip() for c in self._new_ws_channels.replace(",", " ").split() if c.strip()]
         platforms = [p for p, checked in self._new_ws_platforms.items() if checked]
         target_dir = Path(self._new_ws_dir.strip() or ".")
+        if self._new_ws_name.strip():
+            target_dir = target_dir / self._new_ws_name.strip()
         try:
             args = build_init_args(
                 target_dir,

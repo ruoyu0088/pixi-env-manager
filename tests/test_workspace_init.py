@@ -34,6 +34,27 @@ class WorkspaceInitTests(unittest.TestCase):
             ],
         )
 
+    def test_build_init_args_pyproject(self):
+        args = build_init_args(
+            Path(r"C:\work\demo"),
+            ["conda-forge"],
+            ["win-64"],
+            pyproject=True,
+        )
+        self.assertEqual(
+            args,
+            [
+                "init",
+                r"C:\work\demo",
+                "--format",
+                "pyproject",
+                "--channel",
+                "conda-forge",
+                "--platform",
+                "win-64",
+            ],
+        )
+
     def test_normalize_channels(self):
         self.assertEqual(
             normalize_channels([" conda-forge ", "", "bioconda"]),

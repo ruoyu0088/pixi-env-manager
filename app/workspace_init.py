@@ -32,9 +32,12 @@ def build_init_args(
     path: Path,
     channels: Iterable[str],
     platforms: Iterable[str],
+    *,
+    pyproject: bool = False,
 ) -> List[str]:
     target = Path(path).expanduser()
-    args = ["init", str(target), "--format", "pixi"]
+    manifest_format = "pyproject" if pyproject else "pixi"
+    args = ["init", str(target), "--format", manifest_format]
     for channel in normalize_channels(list(channels)):
         args += ["--channel", channel]
     for target_platform in normalize_channels(list(platforms)):
