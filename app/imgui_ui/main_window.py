@@ -29,6 +29,7 @@ from imgui_kit import (
 from .. import i18n, workspace_config
 from ..jobs import JobManager, open_terminal
 from ..local_packages import build_add_local_args, build_remove_local_args
+from ..manifest import build_package_update_args
 from ..models import Package, TaskInfo, WorkspaceData, manifest_for_path
 from ..pixi import PixiClient, PixiError, find_pixi
 from ..state import AppState
@@ -1310,16 +1311,18 @@ class ImGuiMainApp(DesktopApp):
     def update_package(self, package: Package, upgrade: bool = False) -> None:
         if not self.workspace:
             return
+        target_name = self.workspace.scopes.declared_name_for(package.name)
         verb = i18n.t("Upgrade to Latest" if upgrade else "Update to compatible")
-        args = [
-            "upgrade" if upgrade else "update",
-            "--environment",
-            self.environment,
-            package.name,
-        ]
+        args = build_package_update_args(
+            target_name,
+            environment=self.environment,
+            scope=package.scope,
+            upgrade=upgrade,
+            scopes=self.workspace.scopes,
+        )
         self.run_pixi_command(
             args,
-            title=f"{verb}: {package.name}",
+            title=f"{verb}: {target_name}",
             refresh=True,
             dangerous=True,
         )

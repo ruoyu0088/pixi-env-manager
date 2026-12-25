@@ -64,6 +64,7 @@ class ImGuiLibrariesTab:
         else:
             self.packages = list(workspace.packages_for_env(env_name))
             for pkg in self.packages:
+                pkg.name = workspace.scopes.declared_name_for(pkg.name)
                 pkg.scope = workspace.scopes.scope_for(pkg.name)
             self._enrich_local_packages(workspace, env_name)
         self._by_key = {self._pkg_key(p): p for p in self.packages}
@@ -157,6 +158,7 @@ class ImGuiLibrariesTab:
         for spec in workspace.scopes.base_packages():
             package = installed.get(normalize_package_name(spec.name))
             if package is not None:
+                package.name = spec.name
                 package.is_explicit = True
                 package.scope = "base"
                 packages.append(package)

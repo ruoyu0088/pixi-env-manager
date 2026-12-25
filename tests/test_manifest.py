@@ -3,7 +3,11 @@ import unittest
 from pathlib import Path
 
 import app.manifest as manifest_module
-from app.manifest import normalize_package_name, read_manifest_scopes
+from app.manifest import (
+    build_package_update_args,
+    normalize_package_name,
+    read_manifest_scopes,
+)
 
 
 TOML = """
@@ -96,6 +100,47 @@ class ManifestScopeTests(unittest.TestCase):
     def test_normalize_name(self):
         self.assertEqual(normalize_package_name("scikit_image"), "scikit-image")
         self.assertEqual(normalize_package_name("Scikit-Image"), "scikit-image")
+
+    def test_declared_name_and_build_update_args(self):
+        path = self._write(
+            "pixi.toml",
+            "[workspace]\nchannels = ['conda-forge']\nplatforms = ['win-64']\n"
+            "[pypi-dependencies]\nimgui-kit = '==0.9.0'\n"
+            "[feature.dev.pypi-dependencies]\nmy-tool = '*'\n"
+            "[environments.custom.dependencies]\npandas = '*'\n",
+        )
+        scopes = read_manifest_scopes(path)
+        self.assertEqual(scopes.declared_name_for("imgui_kit"), "imgui-kit")
+        self.assertEqual(scopes.declared_name_for("unknown_pkg"), "unknown_pkg")
+
+        # Upgrade base dependency -> --feature default + canonical manifest name
+        self.assertEqual(
+            build_package_update_args(
+                "imgui_kit", environment="default", upgrade=True, scopes=scopes
+            ),
+            ["upgrade", "--feature", "default", "imgui-kit"],
+        )
+        # Upgrade feature dependency -> --feature dev
+        self.assertEqual(
+            build_package_update_args(
+                "my_tool", environment="dev", upgrade=True, scopes=scopes
+            ),
+            ["upgrade", "--feature", "dev", "my-tool"],
+        )
+        # Upgrade inline environment dependency -> --environment custom
+        self.assertEqual(
+            build_package_update_args(
+                "pandas", environment="custom", upgrade=True, scopes=scopes
+            ),
+            ["upgrade", "--environment", "custom", "pandas"],
+        )
+        # Update compatible -> --environment default + canonical manifest name
+        self.assertEqual(
+            build_package_update_args(
+                "imgui_kit", environment="default", upgrade=False, scopes=scopes
+            ),
+            ["update", "--environment", "default", "imgui-kit"],
+        )
 
 
 if __name__ == "__main__":

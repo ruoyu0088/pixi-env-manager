@@ -30,7 +30,7 @@ from ..local_packages import (
     resolve_manifest_local_path,
     scan_site_packages_local,
 )
-from ..manifest import normalize_package_name
+from ..manifest import build_package_update_args, normalize_package_name
 from ..models import Package, TaskInfo, WorkspaceData, manifest_for_path
 from ..pixi import PixiClient, PixiError
 from ..state import AppState
@@ -351,6 +351,7 @@ class WebService:
                 return sorted(packages, key=lambda item: item.name.casefold())
             packages = list(workspace.packages_for_env(self.environment))
             for package in packages:
+                package.name = workspace.scopes.declared_name_for(package.name)
                 package.scope = workspace.scopes.scope_for(package.name)
             self._enrich_local_packages(workspace, self.environment, packages, base_mode=False)
             return sorted(packages, key=lambda item: item.name.casefold())
@@ -444,6 +445,7 @@ class WebService:
         for spec in workspace.scopes.base_packages():
             package = installed.get(normalize_package_name(spec.name))
             if package is not None:
+                package.name = spec.name
                 package.scope = "base"
                 package.is_explicit = True
                 result.append(package)
@@ -807,12 +809,16 @@ class WebService:
         )
 
     def update_package(self, name: str, upgrade: bool = False) -> Dict[str, Any]:
-        args = ["upgrade" if upgrade else "update"]
-        if self.environment:
-            args += ["--environment", self.environment]
-        args.append(name)
+        scopes = self.workspace.scopes if self.workspace else None
+        target_name = scopes.declared_name_for(name) if scopes else name
+        args = build_package_update_args(
+            target_name,
+            environment=self.environment,
+            upgrade=upgrade,
+            scopes=scopes,
+        )
         return self._start_job(
-            "{} {}".format("Upgrade" if upgrade else "Update", name),
+            "{} {}".format("Upgrade" if upgrade else "Update", target_name),
             args,
             mutating=True,
         )

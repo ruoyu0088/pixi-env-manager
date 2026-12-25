@@ -44,16 +44,25 @@ class ManifestScopes:
     environments: Dict[str, Dict[str, DependencySpec]] = field(default_factory=dict)
 
     def scope_for(self, package_name: str) -> str:
+        found = self.spec_for(package_name)
+        return found[0] if found is not None else "transitive"
+
+    def spec_for(self, package_name: str) -> Optional[Tuple[str, DependencySpec]]:
         normalized = normalize_package_name(package_name)
         if normalized in self.base:
-            return "base"
+            return ("base", self.base[normalized])
         for feature, dependencies in self.features.items():
             if normalized in dependencies:
-                return "feature:" + feature
+                return ("feature:" + feature, dependencies[normalized])
         for environment, dependencies in self.environments.items():
             if normalized in dependencies:
-                return "env:" + environment
-        return "transitive"
+                return ("env:" + environment, dependencies[normalized])
+        return None
+
+    def declared_name_for(self, package_name: str) -> str:
+        """Return the exact package name as declared in the manifest, if present."""
+        found = self.spec_for(package_name)
+        return found[1].name if found is not None else package_name
 
     def local_spec_for(self, package_name: str) -> Optional[Tuple[str, DependencySpec]]:
         normalized = normalize_package_name(package_name)
@@ -217,3 +226,36 @@ def read_manifest_scopes(manifest: Path) -> ManifestScopes:
         if isinstance(data, dict):
             return _from_mapping(data)
     return _fallback_parse(text)
+
+
+def build_package_update_args(
+    package_name: str,
+    *,
+    environment: str = "",
+    scope: str = "",
+    upgrade: bool = False,
+    scopes: Optional[ManifestScopes] = None,
+) -> List[str]:
+    """Build ``pixi update`` or ``pixi upgrade`` CLI arguments for one package.
+
+    ``pixi upgrade`` targets a ``--feature`` (or ``--environment`` ONLY when the
+    environment defines inline dependencies under ``[environments.<name>]``).
+    Passing ``--environment default`` to ``pixi upgrade`` fails on workspaces
+    whose dependencies live in the default feature (``[dependencies]`` /
+    ``[pypi-dependencies]``).
+    """
+    target_name = scopes.declared_name_for(package_name) if scopes else package_name
+    resolved_scope = scope or (scopes.scope_for(target_name) if scopes else "")
+
+    if upgrade:
+        if resolved_scope.startswith("env:"):
+            env_target = resolved_scope.split(":", 1)[1]
+            return ["upgrade", "--environment", env_target, target_name]
+        if resolved_scope.startswith("feature:"):
+            feat_target = resolved_scope.split(":", 1)[1]
+            return ["upgrade", "--feature", feat_target, target_name]
+        return ["upgrade", "--feature", "default", target_name]
+
+    if environment:
+        return ["update", "--environment", environment, target_name]
+    return ["update", target_name]

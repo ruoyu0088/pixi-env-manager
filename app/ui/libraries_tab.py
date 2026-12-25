@@ -336,6 +336,7 @@ class LibrariesTab(ttk.Frame):
         else:
             self.packages = list(workspace.packages_for_env(env_name))
             for package in self.packages:
+                package.name = workspace.scopes.declared_name_for(package.name)
                 package.scope = workspace.scopes.scope_for(package.name)
             self._enrich_local_packages(workspace, env_name)
         self._detail_key = None
@@ -424,6 +425,7 @@ class LibrariesTab(ttk.Frame):
         for spec in workspace.scopes.base_packages():
             package = installed.get(normalize_package_name(spec.name))
             if package is not None:
+                package.name = spec.name
                 package.is_explicit = True
                 package.scope = "base"
                 packages.append(package)
